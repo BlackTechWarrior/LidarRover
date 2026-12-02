@@ -96,7 +96,7 @@ The scripts expect the code at `~/rover_trial/LidarRover` (the name comes from w
 
 ```bash
 mkdir -p ~/rover_trial
-git clone <this repository's URL> ~/rover_trial/LidarRover
+git clone https://github.com/BlackTechWarrior/LidarRover ~/rover_trial/LidarRover
 cp ~/rover_trial/LidarRover/camera/yolo26n.pt ~/
 bash ~/rover_trial/LidarRover/pi/install.sh
 ```
