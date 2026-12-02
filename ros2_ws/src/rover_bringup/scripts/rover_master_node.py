@@ -295,6 +295,7 @@ class RoverMasterNode(Node):
         self.turn_hold = (0.0, 0)   # (until, direction): a refused turn stays refused this long
         self.explore_status_pub = self.create_publisher(Bool, '/rover/explore_status', 10)
         self.explore_restarting = False
+        self.explore_start_pending = False   # restart: start the new pass from the timer thread
         self.create_subscription(String, '/rover/explore_ctl', self.explore_ctl_callback, 10)
         self.create_timer(1.0, self.broadcast_explore_status)
         # explore_lite says when it has nothing left to explore; its process stays alive, so
@@ -707,8 +708,9 @@ class RoverMasterNode(Node):
         def run():
             try:
                 self.stop_explore(wait=True, grace=4.0)   # gone before the new one starts: as it
-                if not self.manual_mode and not self.estop:   # exits it cancels every Nav2 goal
-                    self.start_explore()
+                # exits it cancels every Nav2 goal. Start the new pass from the control loop, not
+                # this short-lived thread: PDEATHSIG would kill explore when this thread ends.
+                self.explore_start_pending = True
             finally:
                 self.explore_restarting = False
         threading.Thread(target=run, daemon=True).start()
@@ -920,9 +922,16 @@ class RoverMasterNode(Node):
 
     def write(self, line):
         if self.ser is not None and self.ser.is_open:
-            self.ser.write(line.encode('utf-8'))
+            try:
+                self.ser.write(line.encode('utf-8'))
+            except (OSError, serial.SerialException) as e:   # Due unplugged / re-enumerated: keep running
+                self.get_logger().error(f'serial write failed: {e}', throttle_duration_sec=2.0)
 
     def control_and_serial_loop(self):
+        if self.explore_start_pending:
+            self.explore_start_pending = False
+            if not self.manual_mode and not self.estop:
+                self.start_explore()
         # Evaluate Active Operational State
         if self.explore_proc is not None and self.explore_proc.poll() is None:
             active_mode = 2  # Green: Explore-Lite Running

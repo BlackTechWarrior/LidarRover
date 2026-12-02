@@ -204,6 +204,8 @@ class ObstacleMemory:
         from rclpy.qos import qos_profile_sensor_data
         from sensor_msgs.msg import LaserScan
         node.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
+        self.lock = threading.Lock()
+        node.create_timer(0.1, self.publish)
 
     def on_scan(self, msg):
         self.scan, self.scan_at = msg, time.monotonic()
@@ -228,8 +230,6 @@ class ObstacleMemory:
                 if hits >= 2:
                     return True
         return False
-        self.lock = threading.Lock()
-        node.create_timer(0.1, self.publish)
 
     def _base_to_odom(self):
         import math
