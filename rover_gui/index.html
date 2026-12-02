@@ -1,0 +1,3176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <title>Rover</title>
+  <link rel="preload" href="fonts/mona-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    @font-face {
+      font-family: "Mona Sans";
+      font-weight: 200 900;
+      font-stretch: 75% 125%;
+      font-display: swap;
+      src: url("fonts/mona-sans-latin.woff2") format("woff2");
+    }
+
+    /* Tokens. Every colour, radius and timing below comes from here. */
+    :root {
+      color-scheme: dark;
+      --ground: #0b0d10;
+      --surface: #16191e;
+      --surface-2: #1e2229;
+      --glass: rgba(28, 31, 38, 0.52);
+      --glass-strong: rgba(22, 25, 30, 0.84);
+      --glass-hover: rgba(255, 255, 255, 0.12);
+      --hairline: rgba(255, 255, 255, 0.09);
+      --hairline-strong: rgba(255, 255, 255, 0.16);
+      --text: #eef0f3;
+      --text-muted: #a7adb8;
+      --text-faint: #737a86;
+      --accent: #a8c7fa;
+      --on-accent: #062e6f;
+      --accent-container: #23395b;
+      --on-accent-container: #d6e4fb;
+      --ok: #6fdc8c;
+      --warn: #f5c451;
+      --on-warn: #3d2e00;
+      --danger: #e5484d;
+      --danger-pressed: #c4353a;
+      --on-danger: #ffffff;
+      --radius-control: 16px;
+      --radius-card: 24px;
+      --radius-full: 999px;
+      --blur: 20px;
+      --ease: cubic-bezier(0.2, 0, 0, 1);
+      --dur: 200ms;
+      --gl: max(16px, env(safe-area-inset-left));
+      --gr: max(16px, env(safe-area-inset-right));
+      --gt: max(16px, env(safe-area-inset-top));
+      --gb: max(16px, env(safe-area-inset-bottom));
+      --top-safe: 72px;
+      --bottom-safe: 200px;
+      --font: "Mona Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SF Mono", "DejaVu Sans Mono", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: var(--ground);
+      color: var(--text);
+      font: 400 14px/1.4 var(--font);
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+    [hidden] { display: none !important; }
+
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      touch-action: none;
+      transition: filter 400ms var(--ease);
+    }
+    body.goal-mode #map { cursor: crosshair; }
+    body.idle #map { cursor: none; }
+    body.stale #map { filter: grayscale(0.8) brightness(0.55); }
+
+    .i {
+      width: 20px;
+      height: 20px;
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Glass, after Apple's Liquid Glass: a light tint that takes the map's colour through a
+       strong blur, a thin rim, and a specular edge brighter at the top left. */
+    .glass {
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 55%), var(--glass);
+      -webkit-backdrop-filter: blur(var(--blur)) saturate(1.8);
+      backdrop-filter: blur(var(--blur)) saturate(1.8);
+      border: 0;
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+        inset 1px 1.5px 0 rgba(255, 255, 255, 0.24),
+        inset -1px -1px 0 rgba(255, 255, 255, 0.06),
+        0 10px 30px -12px rgba(0, 0, 0, 0.65);
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .glass { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius-full);
+      font-weight: 500;
+      font-size: 13px;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .card { border-radius: var(--radius-card); padding: 16px; }
+
+    /* Buttons, M3-shaped: full pills, a state layer for hover and press. */
+    .btn, .icon-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 44px;
+      border: 0;
+      border-radius: var(--radius-full);
+      font-weight: 600;
+      font-size: 14px;
+      white-space: nowrap;
+      user-select: none;
+      overflow: hidden;
+      transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), opacity var(--dur) var(--ease);
+    }
+    .btn { padding: 0 18px; }
+    .icon-btn { width: 44px; padding: 0; background: transparent; color: var(--text); }
+    #btn-lights { position: relative; }
+    #btn-lights::after {
+      position: absolute; right: 6px; bottom: 6px; font: 700 9px/1 var(--mono); color: var(--text-muted);
+    }
+    #btn-lights[data-mode="auto"]::after { content: "A"; }
+    #btn-lights[data-mode="off"]::after { content: "×"; }
+    .btn::after, .icon-btn::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: currentColor;
+      opacity: 0;
+      transition: opacity var(--dur) var(--ease);
+      pointer-events: none;
+    }
+    .btn:hover:not(:disabled)::after, .icon-btn:hover:not(:disabled)::after { opacity: 0.08; }
+    .btn:active:not(:disabled)::after, .icon-btn:active:not(:disabled)::after { opacity: 0.14; }
+    .btn:disabled, .icon-btn:disabled { color: rgba(238, 240, 243, 0.38) !important; }
+    .btn:disabled:not(.icon-btn) { background: rgba(238, 240, 243, 0.08) !important; box-shadow: none !important; }
+    .btn-filled { background: var(--accent); color: var(--on-accent); }
+    .btn-tonal { background: var(--surface-2); color: var(--text); }
+    /* selected: a lighter capsule with accent text, like the selected tab in a glass tab bar */
+    .btn-tonal[aria-pressed="true"], .icon-btn[aria-pressed="true"] { background: var(--glass-hover); color: var(--accent); }
+    .btn-text { background: transparent; color: var(--accent); padding: 0 12px; }
+    /* the one main action: a solid light pill. M3's filled accent once it is running */
+    .btn-fab { background: var(--text); color: var(--ground); height: 48px; padding: 0 22px; }
+    .btn-fab[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Chrome that fades when idle. Things marked .keep never do. */
+    .chrome { transition: opacity 300ms var(--ease), transform 300ms var(--ease); }
+    body.idle .chrome { opacity: 0; pointer-events: none !important; }
+    body.idle .dim-idle { opacity: 0.35; }
+
+    /* Top bar */
+    .topbar {
+      position: fixed;
+      top: var(--gt);
+      left: var(--gl);
+      right: var(--gr);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 6;
+    }
+    .topbar > * { pointer-events: auto; }
+    .top-left { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+    .top-right { display: flex; gap: 8px; flex: none; }
+    /* several icon buttons in one glass capsule */
+    .group { display: flex; gap: 0; padding: 3px; border-radius: var(--radius-full); }
+    .group .icon-btn { width: 42px; height: 42px; }
+    .conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; }
+    .conn[data-state="connected"] .dot { background: var(--ok); }
+    .conn[data-state="off"] .dot { background: var(--text-faint); }
+    .conn[data-state="unreachable"] .dot, .conn[data-state="reconnecting"] .dot { background: var(--danger); }
+    .chip { height: 36px; color: var(--text); }
+    body.panel-open #btn-compass { display: none; }
+    .chip-accent { color: var(--accent); }
+    .chip-warn { color: var(--warn); }
+    .chip-danger { color: #ff8b8f; }
+    .seg { display: inline-flex; padding: 3px; border-radius: var(--radius-full); height: 44px; }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius-full);
+      font-weight: 600;
+      font-size: 13px;
+      transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+    }
+    .seg button[aria-checked="true"] { background: var(--accent-container); color: var(--on-accent-container); }
+
+    /* Floating cards */
+    .field { display: grid; gap: 6px; margin-bottom: 12px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .field input {
+      min-width: 0;
+      width: 100%;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface);
+      font-size: 14px;
+      color: var(--text);
+    }
+    .field input:focus { outline: none; border-color: var(--accent); }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .caption { margin: 12px 0 0; font-size: 12px; color: var(--text-muted); }
+    .card-title { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+
+    .notice {
+      position: fixed;
+      left: 50%;
+      top: calc(var(--top-safe) + (100dvh - var(--top-safe) - var(--bottom-safe)) / 2);
+      transform: translate(-50%, -50%);
+      width: min(420px, calc(100vw - 32px));
+      z-index: 4;
+      background: var(--glass-strong);
+    }
+    .notice .body { margin: 0; color: var(--text-muted); }
+    .notice code, .panel code {
+      display: block;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--ground);
+      border: 1px solid var(--hairline);
+      font: 12px/1.5 var(--mono);
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: all;
+    }
+    .notice .row { margin-top: 14px; }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(var(--bottom-safe) + 12px);
+      transform: translateX(-50%);
+      z-index: 9;
+      max-width: calc(100vw - 32px);
+      white-space: normal;
+      height: auto;
+      min-height: 36px;
+      padding: 8px 16px;
+      text-align: center;
+      background: var(--glass-strong);
+    }
+
+    .panel {
+      position: fixed;
+      right: var(--gr);
+      top: var(--top-safe);
+      width: min(360px, calc(100vw - 32px));
+      max-height: calc(100dvh - var(--top-safe) - var(--bottom-safe) - 8px);
+      overflow-y: auto;
+      z-index: 8;
+      background: var(--glass-strong);
+    }
+    .panel, .logs, .sheet-body { scrollbar-width: thin; scrollbar-color: var(--hairline-strong) transparent; }
+    .panel { overflow-x: hidden; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; margin: -6px -8px 8px 0; }
+    .panel-head .card-title { margin: 0; }
+    .save-row { display: flex; gap: 8px; }
+    .text-in {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface);
+      font-size: 14px;
+      color: var(--text);
+    }
+    .text-in:focus { outline: none; border-color: var(--accent); }
+    .maps-list { list-style: none; margin: 0; padding: 0; }
+    .maps-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; border-bottom: 1px solid var(--hairline); }
+    .maps-list li:last-child { border-bottom: 0; }
+    .map-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .map-when { font-size: 12px; color: var(--text-muted); }
+    .maps-list .row { flex-wrap: nowrap; gap: 4px; }
+    .maps-list .btn { height: 36px; padding: 0 14px; font-size: 13px; }
+    .maps-list a.icon-btn { width: 36px; height: 36px; border-radius: var(--radius-full); color: var(--text-muted); }
+    #btn-download { margin: 8px -12px 0; }
+    .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 14px; }
+    .set-row small { display: block; font-size: 12px; color: var(--text-muted); }
+    .seg-sm { background: var(--surface-2); height: 40px; flex: none; }
+    .seg-sm button { height: 34px; padding: 0 12px; }
+    .set-value { font: 13px var(--mono); color: var(--text-muted); }
+    /* read-only status (launch options): same height and font as the switches and segments beside it */
+    .set-status {
+      display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
+      border-radius: 999px; background: var(--surface-2); font-size: 13px; color: var(--text-muted);
+      white-space: nowrap; flex: none;
+    }
+    .set-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.5; }
+    .set-status[data-on="1"] { color: var(--text); }
+    .set-status[data-on="1"]::before { background: var(--ok); opacity: 1; }
+    #form-conn { padding-bottom: 4px; }
+    .conn-fields { display: grid; grid-template-columns: 1fr 96px; gap: 8px; }
+    .set-row .row { flex-wrap: nowrap; gap: 6px; }
+    .set-row .btn { height: 36px; padding: 0 14px; font-size: 13px; }
+    .panel-logs { width: min(760px, calc(100vw - 32px)); display: flex; flex-direction: column; }
+    .logs {
+      margin: 0;
+      min-height: 200px;
+      max-height: calc(100dvh - var(--top-safe) - var(--bottom-safe) - 90px);
+      overflow: auto;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--ground);
+      border: 1px solid var(--hairline);
+      font: 11px/1.5 var(--mono);
+      color: var(--text-muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: text;
+    }
+    .help { position: fixed; right: var(--gr); top: calc(var(--gt) + 52px); width: min(320px, calc(100vw - 32px)); z-index: 8; background: var(--glass-strong); }
+    .help dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 8px 0 0; font-size: 13px; }
+    .help dt { font: 600 12px/20px var(--mono); color: var(--accent); }
+    .help dd { margin: 0; color: var(--text-muted); line-height: 20px; }
+
+    /* Bottom layout: one grid, rearranged per input style and width. */
+    .bottom {
+      position: fixed;
+      left: var(--gl);
+      right: var(--gr);
+      bottom: var(--gb);
+      display: grid;
+      gap: 12px;
+      align-items: end;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .bottom > * { pointer-events: auto; }
+    /* the scale and recenter float just above the grid so they never size its columns */
+    #scale { position: absolute; left: 0; bottom: calc(100% + 10px); }
+    #drive-left { grid-area: left; justify-self: start; display: flex; align-items: flex-end; gap: 10px; }
+    #steer-wrap { grid-area: steer; justify-self: end; }
+    .dock { grid-area: dock; justify-self: center; }
+    #btn-stop { grid-area: stop; justify-self: end; }
+    #btn-recenter { position: absolute; right: 0; bottom: calc(100% + 10px); }
+    #btn-compass { position: fixed; right: var(--gr); top: var(--top-safe); z-index: 5; border-radius: var(--radius-full); }
+    #btn-compass[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+    .compass-needle { width: 26px; height: 26px; transition: transform 120ms linear; }
+
+    body.sticks-single .bottom {
+      grid-template-columns: 1fr auto 1fr;
+      grid-template-areas: "left dock stop";
+    }
+    body.sticks-single #steer-wrap, body.sticks-single #throttle { display: none; }
+    /* split pads: the stop sits in the bottom row, right of the centred dock */
+    body.sticks-split .bottom {
+      grid-template-columns: auto 1fr auto 1fr auto;
+      grid-template-areas: "left . dock stop steer";
+    }
+    body.sticks-split #stick { display: none; }
+    body.sticks-split #btn-stop { justify-self: start; }
+    @media (max-width: 1180px) {
+      body.sticks-split .bottom { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "left dock stop steer"; }
+    }
+    @media (max-width: 1000px) {
+      body.sticks-split .stop { min-width: 0; width: 84px; height: 76px; flex-direction: column; gap: 2px; padding: 0; font-size: 14px; }
+      body.sticks-split .stop .stop-text { justify-items: center; }
+    }
+    body.auto #drive-left .stick, body.auto #steer-wrap { display: none; }
+
+    .scale {
+      display: grid;
+      justify-items: start;
+      gap: 3px;
+      font: 600 11px/1 var(--font);
+      color: var(--text-muted);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+      user-select: none;
+    }
+    .scale-bar { display: block; height: 6px; border: 2px solid var(--text-muted); border-top: 0; width: 80px; }
+
+    .dock {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px;
+      border-radius: var(--radius-full);
+      transition: opacity 300ms var(--ease);
+    }
+    .dock .btn-tonal { background: transparent; }
+    /* on only while it's actually doing it (exploring) */
+    .dock .btn-tonal[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+    /* manual | auto: the highlighted half is the current mode */
+    .seg-dock { background: var(--surface-2); height: 44px; flex: none; }
+    .seg-dock button { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
+    .seg-dock button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); }
+    body.idle .seg-dock button > span { display: none; }
+    /* idle: the dock shrinks to its icons (like a glass tab bar on scroll) and still shows
+       mode and exploring. A tap goes through to the map, which brings everything back. */
+    body.idle .dock { opacity: 0.75; pointer-events: none; }
+    body.idle .dock .btn > span { display: none; }
+    body.idle .dock { justify-self: center; }
+    body.idle .dock .btn { width: 44px; padding: 0; flex: none; }
+    body.idle .dock .btn-fab { width: 48px; }
+
+    .vel {
+      display: inline-flex;
+      gap: 12px;
+      align-items: center;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius-full);
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .vel b { font: 600 14px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+
+    /* The stop button: solid, never glass, never hidden. */
+    .stop {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      height: 56px;
+      min-width: 132px;
+      padding: 0 24px;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      border-radius: 20px;
+      background: var(--danger);
+      color: var(--on-danger);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.02em;
+      box-shadow: 0 8px 24px -8px rgba(229, 72, 77, 0.6);
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .stop:active { background: var(--danger-pressed); }
+    .stop .i { width: 22px; height: 22px; }
+    .stop { position: relative; overflow: hidden; }
+    .stop > :not(.fill) { position: relative; }
+    .stop-text { display: grid; justify-items: start; line-height: 1.1; }
+    .stop-sub { display: none; font-size: 11px; font-weight: 600; opacity: 0.8; letter-spacing: 0; }
+    /* after a stop the same button becomes resume, and needs a hold so a double tap can't undo the stop */
+    .stop.resume { background: var(--warn); color: var(--on-warn); box-shadow: 0 8px 24px -8px rgba(245, 196, 81, 0.5); }
+    .stop.resume:active { background: var(--warn); }
+    .stop.resume .stop-sub { display: block; }
+    .stop .fill { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.2); transform: scaleX(0); transform-origin: left; pointer-events: none; }
+    .stop.holding .fill { transform: scaleX(1); transition: transform 700ms linear; }
+
+    .btn-recenter { height: 44px; padding: 0 16px; }
+
+    /* Camera, picture in picture over the map's top left */
+    .cam {
+      position: fixed;
+      left: var(--gl);
+      top: var(--top-safe);
+      width: min(400px, 44vw);
+      aspect-ratio: 4 / 3;
+      margin: 0;
+      border-radius: 20px;
+      overflow: hidden;
+      z-index: 4;
+    }
+    .cam img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cam img:not([src]) { visibility: hidden; }
+    .cam figcaption {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .cam .icon-btn { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; }
+    /* YOLO line under the video: what it sees, person badge, fps */
+    .cam .cam-det {
+      position: absolute; left: 0; right: 0; bottom: 0; margin: 0;
+      padding: 6px 10px; font-size: 11.5px; line-height: 1.4;
+      background: linear-gradient(transparent, rgba(0,0,0,0.72) 35%);
+      color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cam .cam-det b { color: #ff8b8f; }
+    .chip-ok { color: var(--ok); }
+
+    /* Sticks */
+    .stick {
+      position: relative;
+      display: grid;
+      place-items: center;
+      touch-action: none;
+      user-select: none;
+      transition: opacity 300ms var(--ease);
+    }
+    .stick .knob {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 6px 16px -4px rgba(168, 199, 250, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+      pointer-events: none;
+      transition: transform 160ms var(--ease);
+    }
+    .stick.active .knob { transition: none; }
+    .stick.disabled { opacity: 0.38; }
+    .stick.takeover { opacity: 0.7; }   /* auto mode: grab to take over */
+    .stick.disabled .knob { background: var(--text-faint); box-shadow: none; }
+    .stick::before {
+      content: "";
+      position: absolute;
+      border-radius: inherit;
+      border: 1px dashed var(--hairline-strong);
+      inset: 8px; /* TRACK_INSET in the script: the knob stays inside this ring */
+      pointer-events: none;
+    }
+    #stick { width: 152px; height: 152px; border-radius: 50%; }
+    .pad-v { width: 84px; height: 176px; border-radius: 42px; }
+    .pad-h { width: 176px; height: 84px; border-radius: 42px; }
+    .stick-label {
+      position: absolute;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-faint);
+      pointer-events: none;
+    }
+    .pad-v .stick-label { bottom: -18px; }
+    .pad-h .stick-label { bottom: -18px; }
+
+    /* Stats sheet */
+    .sheet {
+      position: fixed;
+      top: var(--top-safe);
+      right: var(--gr);
+      bottom: calc(var(--bottom-safe) + 8px);
+      width: 380px;
+      z-index: 6;
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--radius-card);
+      background: var(--glass-strong);
+      overflow: hidden;
+      transform: translateX(calc(100% + 24px));
+      transition: transform 280ms var(--ease);
+    }
+    .sheet.open { transform: none; }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 4px 20px; }
+    .sheet-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+    .sheet-body { overflow-y: auto; padding: 4px 20px 20px; overscroll-behavior: contain; }
+    .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 16px; }
+    .tile { background: var(--surface-2); border-radius: 16px; padding: 10px 12px; }
+    .tile-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .tile-value { font: 700 22px/1.2 var(--font); font-variant-numeric: tabular-nums; }
+    .section-label { margin: 16px 0 8px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+    .bar-row { display: grid; grid-template-columns: 34px 1fr 46px; gap: 8px; align-items: center; font-size: 12px; }
+    .bar-row.wide { grid-column: span 2; grid-template-columns: 34px 1fr 110px; }
+    .bar-row span:first-child { color: var(--text-muted); }
+    .bar-row span:last-child { text-align: right; font-family: var(--mono); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+    .bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width 400ms var(--ease); }
+    .bar i.hot { background: var(--warn); }
+    .meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; font: 12px var(--mono); color: var(--text-muted); flex-wrap: wrap; }
+    .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-size: 13px; }
+    .kv dt { color: var(--text-muted); }
+    .kv dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+    .tabs { display: inline-flex; padding: 3px; border-radius: var(--radius-full); background: var(--surface-2); margin: 16px 0 8px; }
+    .tabs button { border: 0; background: transparent; color: var(--text-muted); height: 32px; padding: 0 14px; border-radius: var(--radius-full); font-size: 12px; font-weight: 600; }
+    .tabs button[aria-selected="true"] { background: var(--accent-container); color: var(--on-accent-container); }
+    table.procs { width: 100%; border-collapse: collapse; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+    table.procs th { text-align: left; font: 500 11px var(--font); color: var(--text-faint); padding: 6px 4px; border-bottom: 1px solid var(--hairline); }
+    table.procs td { padding: 6px 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); white-space: nowrap; }
+    table.procs td.cmd { color: var(--accent); overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; font-size: 13px; }
+    /* flex: none: a long label beside it must not squeeze it (the knob then stuck out of the track) */
+    .switch { width: 52px; height: 32px; flex: none; border-radius: 16px; border: 2px solid var(--text-faint); background: var(--surface-2); position: relative; padding: 0; }
+    .switch::before { content: ""; position: absolute; top: 6px; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-faint); transition: all var(--dur) var(--ease); }
+    .switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+    .switch[aria-checked="true"]::before { left: 22px; top: 2px; width: 24px; height: 24px; background: var(--on-accent); }
+
+    /* Narrow screens */
+    @media (max-width: 720px) {
+      #btn-full { display: none; }
+      .group .icon-btn { width: 40px; height: 40px; }
+      .cam { width: 62vw; }
+      .dock { justify-self: stretch; justify-content: space-between; min-width: 0; gap: 6px; padding: 6px; }
+      .dock .btn { flex: 1 1 0; min-width: 0; padding: 0 8px; gap: 6px; font-size: 13px; }
+      .dock .btn span { overflow: hidden; text-overflow: ellipsis; }
+      .dock .btn-fab { flex-grow: 1.15; }
+      body.sticks-split .bottom, body.sticks-single .bottom { grid-template-columns: auto minmax(0, 1fr) auto; }
+      body.sticks-split .bottom {
+        grid-template-areas:
+          "dock  dock dock"
+          "left  stop steer";
+      }
+      body.sticks-single .bottom {
+        grid-template-areas:
+          "dock  dock dock"
+          "left  .    stop";
+      }
+      .pad-v { width: 76px; height: 156px; border-radius: 38px; }
+      .pad-h { width: 156px; height: 76px; border-radius: 38px; }
+      .stick .knob { width: 50px; height: 50px; }
+      body.sticks-split .stop { min-width: 0; width: 84px; height: 76px; flex-direction: column; gap: 2px; padding: 0; font-size: 14px; }
+      .sheet { left: var(--gl); right: var(--gr); width: auto; transform: translateY(calc(-100% - 120px)); }
+    }
+    @media (max-width: 360px) {
+      .pad-h { width: 136px; }
+      .pad-v { width: 68px; }
+    }
+    @media (max-width: 440px) {
+      /* the dot alone says connected or not; the notice explains anything else */
+      #conn-label { display: none; }
+      .conn { padding: 0 14px; }
+    }
+    /* Short screens (a phone on its side, a short window): smaller pads and an icon-only dock,
+       so the map keeps the middle of the screen */
+    @media (max-height: 520px) {
+      .pad-v { width: 68px; height: 132px; border-radius: 34px; }
+      .pad-h { width: 132px; height: 68px; border-radius: 34px; }
+      #stick { width: 120px; height: 120px; }
+      .stick .knob { width: 44px; height: 44px; }
+      .stick-label { display: none; }
+      .dock .btn > span { display: none; }
+      .dock .btn { width: 44px; padding: 0; flex: none; }
+      .dock .btn-fab { width: 48px; }
+      .stop { height: 48px; min-width: 0; padding: 0 18px; }
+      body.sticks-split .stop { width: 72px; height: 64px; }
+      .cam { width: min(240px, 30vw); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0ms !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="m15 15 6 6"/><path d="m15 9 6-6"/><path d="M21 16v5h-5"/><path d="M21 8V3h-5"/><path d="M3 16v5h5"/><path d="m3 21 6-6"/><path d="M3 8V3h5"/><path d="M9 9 3 3"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="m15 15 6 6m-6-6v4.8m0-4.8h4.8"/><path d="M9 19.8V15m0 0H4.2M9 15l-6 6"/><path d="M15 4.2V9m0 0h4.8M15 9l6-6"/><path d="M9 4.2V9m0 0H4.2M9 9 3 3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="m15 9-6 6"/><path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/><path d="m9 9 6 6"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+  </svg>
+
+  <canvas id="map" aria-label="Rover map. Drag to pan, scroll or pinch to zoom."></canvas>
+
+  <header class="topbar">
+    <div class="top-left">
+      <button id="conn" class="glass pill conn" data-state="connecting" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings" title="Connection and settings">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="conn-label">connecting</span>
+      </button>
+      <div id="vel" class="glass vel" aria-label="Velocity"><span><b id="vel-lin">0.00</b> m/s</span><span><b id="vel-ang">0.00</b> rad/s</span><span id="vel-lag"></span></div>
+      <span id="chip-stopped" class="glass pill chip chip-danger" hidden>stopped</span>
+      <span id="chip-stale" class="glass pill chip chip-warn" hidden></span>
+      <span id="chip-temp" class="glass pill chip chip-warn" hidden></span>
+      <span id="chip-blocked" class="glass pill chip chip-danger" role="status" hidden></span>
+      <span id="chip-nav" class="glass pill chip chip-danger" role="status" hidden>goal can't be reached</span>
+      <span id="chip-auto" class="glass pill chip chip-accent" role="status" hidden></span>
+      <span id="chip-battery" class="glass pill chip" hidden></span>
+      <span id="chip-radar" class="glass pill chip chip-accent" hidden></span>
+    </div>
+    <div class="top-right glass group chrome">
+      <button id="btn-layer" class="icon-btn" aria-pressed="false" aria-label="Costmap" title="Map / costmap (L)"><svg class="i"><use href="#i-layers"/></svg></button>
+      <button id="btn-cam" class="icon-btn" aria-pressed="false" aria-label="Camera" title="Camera (C)"><svg class="i"><use href="#i-camera"/></svg></button>
+      <button id="btn-lights" class="icon-btn" aria-pressed="false" data-mode="auto" aria-label="Headlights: auto" title="Headlights: off, on, auto (H)"><svg class="i"><use href="#i-bulb"/></svg></button>
+      <button id="btn-maps" class="icon-btn" aria-label="Maps" aria-expanded="false" aria-controls="maps" title="Save or load a map (P)"><svg class="i"><use href="#i-map"/></svg></button>
+      <button id="btn-stats" class="icon-btn" aria-label="System stats" aria-expanded="false" aria-controls="sheet" title="System stats (I)"><svg class="i"><use href="#i-activity"/></svg></button>
+      <button id="btn-settings" class="icon-btn" aria-label="Settings" aria-expanded="false" aria-controls="settings" title="Settings (,)"><svg class="i"><use href="#i-settings"/></svg></button>
+      <button id="btn-full" class="icon-btn" aria-label="Full screen" title="Full screen (F)"><svg class="i"><use id="full-icon" href="#i-expand"/></svg></button>
+    </div>
+  </header>
+
+  <div id="settings" class="glass card panel" role="dialog" aria-label="Settings" hidden>
+    <div class="panel-head">
+      <p class="card-title">settings</p>
+      <button id="btn-settings-close" class="icon-btn" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+
+    <div class="set-row">
+      <span>controls</span>
+      <div class="seg seg-sm" role="radiogroup" aria-label="On-screen controls">
+        <button role="radio" aria-checked="true" data-sticks="split">split</button>
+        <button role="radio" aria-checked="false" data-sticks="single">one stick</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <span>turn the map with the rover<small>rover faces up; off = north up</small></span>
+      <button id="sw-autorot" class="switch" role="switch" aria-checked="true" aria-label="Turn the map with the rover"></button>
+    </div>
+    <div class="set-row">
+      <span>keyboard (W A S D)</span>
+      <button id="sw-keys" class="switch" role="switch" aria-checked="false" aria-label="Keyboard driving"></button>
+    </div>
+    <div class="set-row">
+      <span>slow down near obstacles<small>off = full speed until the stop strip</small></span>
+      <button id="sw-slow" class="switch" role="switch" aria-checked="true" aria-label="Slow down near obstacles"></button>
+    </div>
+    <div class="set-row">
+      <span>block turns near obstacles<small>off = turns anywhere; corners may touch</small></span>
+      <button id="sw-turn" class="switch" role="switch" aria-checked="true" aria-label="Block turns near obstacles"></button>
+    </div>
+    <div class="set-row">
+      <span>headlights<small id="lights-sub"></small></span>
+      <div class="seg seg-sm" role="radiogroup" aria-label="Headlights">
+        <button role="radio" aria-checked="false" data-lights="off">off</button>
+        <button role="radio" aria-checked="false" data-lights="on">on</button>
+        <button role="radio" aria-checked="true" data-lights="auto">auto</button>
+      </div>
+    </div>
+
+    <p class="section-label">rover</p>
+    <!-- the same page drives either computer; each rover's own server says which one it is -->
+    <div class="set-row">
+      <span>computer<small id="rover-sub"></small></span>
+      <div class="seg seg-sm" role="radiogroup" aria-label="Rover computer">
+        <button role="radio" aria-checked="true" data-rover="pi">Pi</button>
+        <button role="radio" aria-checked="false" data-rover="jetson">Jetson</button>
+      </div>
+    </div>
+
+    <!-- rover-web.service runs the stack: its controls live here -->
+    <div id="sys-managed" hidden>
+      <div class="set-row">
+        <span id="sys-state">—<small id="sys-sub"></small></span>
+        <div class="row">
+          <button type="button" id="btn-sys-start" class="btn btn-filled">start</button>
+          <button type="button" id="btn-sys-restart" class="btn btn-tonal">restart</button>
+          <button type="button" id="btn-sys-stop" class="btn btn-tonal">stop</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>PS5 on the <span class="dev-name">Pi</span><small id="joy-sub" hidden>restart to apply</small></span>
+        <button id="sw-joy" class="switch" role="switch" aria-checked="true" aria-label="PS5 controller on the rover"></button>
+      </div>
+      <div class="set-row">
+        <span>camera<small id="camera-sub" hidden></small></span>
+        <button id="sw-camera" class="switch" role="switch" aria-checked="false" aria-label="RealSense camera"></button>
+      </div>
+      <div class="set-row">
+        <span>start on boot</span>
+        <button id="sw-autostart" class="switch" role="switch" aria-checked="false" aria-label="Start on boot"></button>
+      </div>
+      <div class="set-row">
+        <span>logs</span>
+        <button type="button" id="btn-logs" class="btn btn-tonal">view</button>
+      </div>
+      <div id="power-row" class="set-row">
+        <span class="dev-name">Pi</span>
+        <div class="row">
+          <button type="button" id="btn-reboot" class="btn btn-tonal">restart</button>
+          <button type="button" id="btn-shutdown" class="btn btn-tonal">shut down</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- started from a terminal: options are launch arguments, shown read-only -->
+    <div id="sys-manual">
+      <div class="set-row">
+        <span>PS5 on the <span class="dev-name">Pi</span></span>
+        <span id="kv-joy" class="set-status">—</span>
+      </div>
+      <div class="set-row">
+        <span>camera</span>
+        <span id="kv-camera" class="set-status">—</span>
+      </div>
+      <div class="set-row">
+        <span>radar</span>
+        <span id="kv-radar" class="set-status">—</span>
+      </div>
+      <p class="caption">started from a terminal, so these are set when it starts:</p>
+      <code>~/rover_trial/run.sh radar:=true ultrasonic:=two</code>
+    </div>
+
+    <div class="set-row">
+      <span>address<small id="addr-now"></small></span>
+      <button type="button" id="btn-addr" class="btn btn-tonal">change</button>
+    </div>
+    <form id="form-conn" hidden>
+      <div class="conn-fields">
+        <label class="field">address<input id="in-host" autocomplete="off" spellcheck="false"></label>
+        <label class="field">port<input id="in-port" inputmode="numeric" autocomplete="off"></label>
+      </div>
+      <div class="row">
+        <button type="submit" class="btn btn-filled">connect</button>
+        <button type="button" id="btn-demo" class="btn btn-text">demo data</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="logs" class="glass card panel panel-logs" role="dialog" aria-label="Rover logs" hidden>
+    <div class="panel-head">
+      <p class="card-title">logs</p>
+      <div class="row">
+        <button type="button" id="btn-logs-copy" class="btn btn-text">copy</button>
+        <button id="btn-logs-close" class="icon-btn" aria-label="Close logs"><svg class="i"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <pre id="logs-body" class="logs"></pre>
+  </div>
+
+  <div id="notice" class="glass card notice" role="status" aria-live="polite" hidden>
+    <p id="notice-title" class="card-title"></p>
+    <p id="notice-body" class="body"></p>
+    <code id="notice-code" hidden></code>
+    <div class="row" id="notice-actions">
+      <button type="button" class="btn btn-filled" data-act="start">start</button>
+      <button type="button" class="btn btn-filled" data-act="retry">retry</button>
+      <button type="button" class="btn btn-tonal" data-act="settings">settings</button>
+      <button type="button" class="btn btn-text" data-act="logs">logs</button>
+      <button type="button" class="btn btn-tonal" data-act="address">change address</button>
+      <button type="button" class="btn btn-text" data-act="demo">use demo data</button>
+    </div>
+  </div>
+
+  <div id="help" class="glass card help" role="dialog" aria-label="Keyboard shortcuts" hidden>
+    <p class="card-title">keyboard</p>
+    <dl>
+      <dt>space</dt><dd>stop</dd>
+      <dt>r</dt><dd>resume after a stop</dd>
+      <dt>k</dt><dd>keyboard driving on / off</dd>
+      <dt>e</dt><dd>auto-map (explore) on / off</dd>
+      <dt>g</dt><dd>set goal</dd>
+      <dt>m</dt><dd>switch manual / auto</dd>
+      <dt>l</dt><dd>map / costmap</dd>
+      <dt>c</dt><dd>camera</dd>
+      <dt>h</dt><dd>headlights: off, on, auto</dd>
+      <dt>1</dt><dd>recenter: follow the rover, fit the map</dd>
+      <dt>n</dt><dd>heading up / north up</dd>
+      <dt>+ −</dt><dd>zoom</dd>
+      <dt>i</dt><dd>system stats</dd>
+      <dt>p</dt><dd>save or load a map</dd>
+      <dt>,</dt><dd>settings</dd>
+      <dt>f</dt><dd>full screen</dd>
+      <dt>esc</dt><dd>cancel / close</dd>
+    </dl>
+  </div>
+
+  <div id="maps" class="glass card panel" role="dialog" aria-label="Maps" hidden>
+    <div class="panel-head">
+      <p class="card-title">maps</p>
+      <button id="btn-maps-close" class="icon-btn" aria-label="Close maps"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <form id="form-save" class="save-row">
+      <input id="in-map-name" class="text-in" maxlength="40" autocomplete="off" spellcheck="false" aria-label="Map name">
+      <button type="submit" id="btn-save" class="btn btn-filled">save</button>
+    </form>
+    <p id="maps-status" class="caption" hidden></p>
+    <button id="btn-locate" type="button" class="btn btn-tonal" hidden title="Show the rover where it is on the loaded map"><svg class="i"><use href="#i-locate"/></svg>set rover position</button>
+    <p class="section-label">saved</p>
+    <ul id="maps-list" class="maps-list"></ul>
+    <p id="maps-empty" class="caption">no saved maps</p>
+    <button id="btn-download" type="button" class="btn btn-text"><svg class="i"><use href="#i-download"/></svg>download current map</button>
+  </div>
+
+  <button id="btn-compass" class="glass icon-btn chrome" aria-pressed="true" aria-label="Heading up. Switch to north up" title="Heading up / north up (N)">
+    <svg id="compass-needle" class="compass-needle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 15 12h-6z" fill="#ff6b5b"/><path d="M12 21.5 9 12h6z" fill="currentColor" opacity="0.55"/></svg>
+  </button>
+
+  <figure id="cam" class="glass cam" aria-label="Camera" hidden>
+    <img id="cam-img" alt="">
+    <figcaption id="cam-note">waiting for the camera…</figcaption>
+    <p id="cam-det" class="cam-det" hidden></p>
+    <button id="btn-cam-close" class="icon-btn" aria-label="Close camera"><svg class="i"><use href="#i-x"/></svg></button>
+  </figure>
+
+  <div id="toast" class="glass pill toast" role="status" aria-live="polite" hidden></div>
+
+  <div class="bottom" id="bottom">
+    <div id="scale" class="scale chrome" aria-hidden="true"><span id="scale-label">1 m</span><span id="scale-bar" class="scale-bar"></span></div>
+
+    <div id="drive-left">
+      <div id="stick" class="glass stick dim-idle" role="application" aria-label="Drive joystick: up and down for speed, left and right to steer"><div class="knob"></div></div>
+      <div id="throttle" class="glass stick pad-v dim-idle" role="application" aria-label="Speed: push up to go forward, down to reverse"><div class="knob"></div><span class="stick-label">speed</span></div>
+    </div>
+
+    <nav class="dock glass" aria-label="Rover controls">
+      <button id="btn-explore" class="btn btn-tonal" aria-pressed="false" title="Auto-map: drives itself until the room is mapped (E)"><svg class="i"><use href="#i-compass"/></svg><span id="explore-label">auto-map</span></button>
+      <button id="btn-goal" class="btn btn-tonal" aria-pressed="false" title="Set goal (G)"><svg class="i"><use href="#i-pin"/></svg><span>set goal</span></button>
+      <div id="seg-mode" class="seg seg-dock" role="radiogroup" aria-label="Who drives (M switches)">
+        <button role="radio" aria-checked="true" data-mode="manual" title="You drive"><svg class="i"><use href="#i-gamepad"/></svg><span>manual</span></button>
+        <button role="radio" aria-checked="false" data-mode="auto" title="Rover drives (goal / auto-map)"><svg class="i"><use href="#i-bot"/></svg><span>auto</span></button>
+      </div>
+    </nav>
+
+    <button id="btn-recenter" class="glass pill btn-recenter chrome" hidden title="Recenter (1)"><svg class="i"><use href="#i-locate"/></svg>recenter</button>
+
+    <div id="steer-wrap">
+      <div id="steer" class="glass stick pad-h dim-idle" role="application" aria-label="Steering: push left or right to turn"><div class="knob"></div><span class="stick-label">steer</span></div>
+    </div>
+
+    <button id="btn-stop" class="stop" title="Stop (space)" aria-label="Stop">
+      <span class="fill" aria-hidden="true"></span>
+      <svg class="i" aria-hidden="true"><use id="stop-icon" href="#i-stop"/></svg>
+      <span class="stop-text"><span id="stop-label">stop</span><span class="stop-sub">hold</span></span>
+    </button>
+  </div>
+
+  <aside id="sheet" class="sheet glass" aria-label="System stats" aria-hidden="true">
+    <div class="sheet-head">
+      <h2>system</h2>
+      <button id="btn-sheet-close" class="icon-btn" aria-label="Close system stats"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="tiles">
+        <div class="tile"><div class="tile-label">cpu</div><div id="val-cpu" class="tile-value">—</div></div>
+        <div class="tile"><div class="tile-label">memory</div><div id="val-ram" class="tile-value">—</div></div>
+        <div class="tile"><div class="tile-label">soc temp</div><div id="val-temp" class="tile-value">—</div></div>
+      </div>
+
+      <div class="bars">
+        <div id="cores" style="display: contents"></div>
+        <div class="bar-row wide"><span>mem</span><span class="bar"><i id="mem-bar"></i></span><span id="mem-val">—</span></div>
+      </div>
+      <div class="meta"><span id="meta-tasks">tasks —</span><span id="meta-load">load —</span><span id="meta-up">up —</span></div>
+
+      <p class="section-label">driving</p>
+      <dl class="kv">
+        <dt>linear</dt><dd id="kv-lin">0.00 m/s</dd>
+        <dt>angular</dt><dd id="kv-ang">0.00 rad/s</dd>
+        <dt>lag</dt><dd id="kv-lag">—</dd>
+      </dl>
+
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="procs">processes</button>
+        <button role="tab" aria-selected="false" data-tab="io">disk i/o</button>
+      </div>
+      <table class="procs">
+        <thead id="procs-head"></thead>
+        <tbody id="procs-body"></tbody>
+      </table>
+
+    </div>
+  </aside>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const ROSLIB_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/roslibjs/1.4.1/roslib.min.js';
+    // Same scaling as the first GUI: the rover multiplies these by speed_linear / speed_angular.
+    const MAX_LINEAR_SCALE = 0.60;
+    const MAX_ANGULAR_SCALE = 0.50;
+    const DEADZONE = 0.08;
+    const PUBLISH_MS = 50;
+    // chassis incl. wheels, 26 x 23 in; drawn to scale and matches Nav2's footprint
+    const ROVER_LEN = 0.66, ROVER_WID = 0.584;
+    const MJPEG_PORT = 5000; // yolo_camera_node (camera:=c922): /video_feed and /status
+    const STALE_MS = 3000;
+    const IDLE_MS = 3500;
+    const COLORS = {
+      ground: '#0b0d10',
+      grid: 'rgba(255,255,255,0.035)',
+      gridMajor: 'rgba(255,255,255,0.075)',
+      free: [36, 41, 50],
+      occupied: [232, 235, 240],
+      costLow: [245, 164, 80],
+      costHigh: [255, 107, 91],
+      robot: '#a8c7fa',
+      path: 'rgba(168,199,250,0.9)',
+      goal: '#6fdc8c',
+      drag: '#f5c451',
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const DEMO = params.has('demo');
+    const store = {
+      get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+    };
+    // The two computers the rover can run on. Each keeps its own address in this browser. A page
+    // served by a rover's own server is that rover (its /api/status says which); otherwise ?rover=
+    // or settings → computer picks one. Switching carries both addresses along as ?pi= / ?jetson=,
+    // because each rover's page has its own storage.
+    const ROVERS = {
+      pi: { label: 'Pi', name: 'Raspberry Pi 5', distro: 'jazzy' },
+      jetson: { label: 'Jetson', name: 'Jetson Orin Nano', distro: 'humble' },
+    };
+    const addrOf = (id) => ({
+      host: store.get(`rover.${id}.host`) || (id === 'pi' ? store.get('rover.host') : '') || '',
+      port: store.get(`rover.${id}.port`) || (id === 'pi' ? store.get('rover.port') : '') || '9090',
+    });
+    function saveAddr(id, h, p) {
+      store.set(`rover.${id}.host`, h);
+      store.set(`rover.${id}.port`, p);
+    }
+    const queryString = (q) => { const s = q.toString().replace(/=(&|$)/g, '$1'); return s ? `?${s}` : ''; };
+    {
+      const q = new URLSearchParams(location.search);
+      let carried = false;
+      for (const id of Object.keys(ROVERS)) {
+        if (!q.has(id)) continue;
+        const [h, p] = q.get(id).split(':');
+        if (h) saveAddr(id, h, p || '9090');
+        q.delete(id);
+        carried = true;
+      }
+      if (carried) history.replaceState(null, '', location.pathname + queryString(q) + location.hash);
+    }
+    let rover = [params.get('rover'), store.get('rover.profile')].find((id) => ROVERS[id]) || 'pi';
+    store.set('rover.profile', rover);
+    let host = params.get('host') || addrOf(rover).host || location.hostname || (rover === 'pi' ? '192.168.1.198' : '');
+    let port = params.get('port') || addrOf(rover).port;
+    let pendingRover = null; // picked in settings, waiting for its address
+    // realsense2_camera's colour stream through image_transport; ?camera= picks another
+    // (an annotated image from the YOLO node, say)
+    const CAMERA_TOPIC = params.get('camera') || '/camera/camera/color/image_raw/compressed';
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    // split pads (left = speed, right = steer) unless settings or ?sticks=single say one stick
+    const HOLD_MS = 700;
+    const TRACK_INSET = 8; // matches the dashed ring's inset in .stick::before
+    let stickStyle = (params.get('sticks') || store.get('rover.sticks')) === 'single' ? 'single' : 'split';
+    document.body.classList.add(`sticks-${stickStyle}`);
+
+    const S = {
+      ros: null, subs: [], pub: {}, connState: 'connecting', connected: false, everConnected: false,
+      retry: 0, retryTimer: 0, lastMsg: 0, stale: false, libError: false,
+      maps: { slam: null, costmap: null }, imgs: { slam: null, costmap: null }, layer: 'slam',
+      pose: null, path: [], goal: null, goalMode: false, drag: null,
+      exploring: false, manual: true, latched: false,
+      keysArmed: store.get('rover.keys') === '1', keys: new Set(), stickIn: { lin: 0, ang: 0 },
+      axes: { lin: 0, ang: 0 }, keyOut: { lin: 0, ang: 0 }, keySlow: false, btnX: 0, wasMoving: false,
+      cmdZero: true, lagStart: 0, lag: 0,
+      pad: null, padButtons: [], padSeen: false,
+      // rot: how far the map is turned (radians). heading-up keeps the rover pointing up the screen,
+      // so up / left / right on every control match what you see; north-up keeps rot at 0
+      view: { cx: 0, cy: 0, ppm: 40, rot: 0, mode: store.get('rover.view') === 'north' ? 'north' : 'heading', follow: true, fitted: false, touched: false },
+      bounds: null,
+      sheet: false, tab: 'procs', stats: null, idle: false,
+      camOpen: store.get('rover.cam') === '1', camAt: 0,
+      mapsState: null, mapsSince: 0, mapsSent: null, lights: null,
+      api: null, sys: null, sysAt: 0, logTail: [], libReady: false, attempting: false,
+      poseAt: 0, safety: null, battery: null, batteryAt: 0,
+      radar: [], radarAt: 0, radarStatus: null, radarStatusAt: 0,
+      camStatus: null, vision: null, mjpeg: false,
+      loadedMap: null, locateMode: false, navFailAt: 0,
+    };
+
+    // ---------- connection ----------
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = () => { s.remove(); reject(new Error(src)); };
+        document.head.appendChild(s);
+      });
+    }
+
+    function teardown() {
+      S.subs.forEach((t) => { try { t.unsubscribe(); } catch (_) {} });
+      S.subs = [];
+      S.pub = {};
+      const old = S.ros;
+      S.ros = null;
+      if (old) { try { old.close(); } catch (_) {} }
+    }
+
+    function topic(name, messageType, extra) {
+      return new ROSLIB.Topic(Object.assign({ ros: S.ros, name, messageType }, extra || {}));
+    }
+
+    function subscribe(name, type, handler, extra) {
+      const t = topic(name, type, extra);
+      t.subscribe((msg) => { S.lastMsg = performance.now(); handler(msg); });
+      S.subs.push(t);
+      return t;
+    }
+
+    function connect() {
+      clearTimeout(S.retryTimer);
+      teardown();
+      if (!host) { setConnState('unreachable'); return; } // the notice asks for the address
+      setConnState('connecting');
+      const ros = new ROSLIB.Ros({ url: `ws://${host}:${port}` });
+      S.ros = ros;
+      S.attempting = true;
+      ros.on('connection', () => {
+        if (S.ros !== ros) return;
+        S.attempting = false;
+        S.connected = true;
+        S.everConnected = true;
+        S.retry = 0;
+        S.lastMsg = performance.now();
+        S.mapsSince = performance.now();
+        setConnState('connected');
+      });
+      ros.on('error', () => {});
+      ros.on('close', () => {
+        if (S.ros !== ros) return;
+        S.attempting = false;
+        S.connected = false;
+        releaseDriving();
+        setConnState(S.everConnected ? 'reconnecting' : 'unreachable');
+        if (stackDown()) return; // nothing to reach; the system poll reconnects once it starts
+        const delay = Math.min(10000, 1500 * 2 ** S.retry++);
+        S.retryTimer = setTimeout(connect, delay);
+      });
+
+      // our own stick topic: the PS5 on the Pi keeps /joy, so the two never fight
+      S.pub.joy = topic('/rover/joy_gui', 'sensor_msgs/msg/Joy');
+      S.pub.mode = topic('/rover/set_mode', 'std_msgs/msg/String');
+      S.pub.slow = topic('/rover/slow_zones', 'std_msgs/msg/Bool');
+      S.pub.turn = topic('/rover/turn_zones', 'std_msgs/msg/Bool');
+      S.pub.resume = topic('/rover/resume', 'std_msgs/msg/Empty');
+      S.pub.goal = topic('/goal_pose', 'geometry_msgs/msg/PoseStamped');
+      S.pub.explore = topic('/rover/toggle_explore', 'std_msgs/msg/Bool');
+      S.pub.maps = topic('/rover/maps/cmd', 'std_msgs/msg/String');
+      S.pub.stop = topic('/rover/stop', 'std_msgs/msg/Empty');
+      S.pub.lights = topic('/rover/headlights/cmd', 'std_msgs/msg/String');
+
+      subscribe('/rover/explore_status', 'std_msgs/msg/Bool', (msg) => { S.exploring = !!msg.data; updateUI(); });
+      // the real mode, which the PS5 on the Pi can change too
+      subscribe('/rover/mode', 'std_msgs/msg/String', (msg) => {
+        const manual = msg.data === 'manual';
+        if (manual === S.manual) return;
+        releaseDriving();
+        S.manual = manual;
+        updateUI();
+      });
+      subscribe('/rover/active_cmd_vel', 'geometry_msgs/Twist', onCmd);
+      subscribe('/rover/system_stats', 'std_msgs/msg/String', onStats);
+      subscribe('/rover/maps/state', 'std_msgs/msg/String', onMapsState);
+      subscribe('/rover/headlights/state', 'std_msgs/msg/String', (msg) => {
+        try { S.lights = JSON.parse(msg.data); } catch (_) { return; }
+        renderLights();
+      });
+      subscribe('/map', 'nav_msgs/msg/OccupancyGrid', (msg) => onMap('slam', msg), { compression: 'png' });
+      subscribe('/plan', 'nav_msgs/msg/Path', (msg) => {
+        if (msg.poses) { S.path = msg.poses.map((p) => ({ x: p.pose.position.x, y: p.pose.position.y })); requestRender(); }
+      });
+      // 20 Hz is plenty to draw the pose and keeps the link free for drive commands
+      subscribe('/odom', 'nav_msgs/msg/Odometry', onOdom, { throttle_rate: 50, queue_length: 1 });
+      // where the rover is on the SLAM map (map -> base_link); /odom only until this arrives
+      subscribe('/rover/pose', 'geometry_msgs/msg/PoseStamped', onMapPose, { throttle_rate: 50, queue_length: 1 });
+      subscribe('/rover/safety', 'std_msgs/msg/String', onSafety);
+      subscribe('/rover/nav_event', 'std_msgs/msg/String', onNavEvent);
+      // the supervisor (rover_autonomy_node): what it is doing, and its score across runs
+      subscribe('/rover/autonomy', 'std_msgs/msg/String', (msg) => {
+        try { S.auto = JSON.parse(msg.data); S.autoAt = performance.now(); } catch (_) {}
+        updateUI();
+      }, { throttle_rate: 500, queue_length: 1 });
+      subscribe('/rover/experience', 'std_msgs/msg/String', (msg) => {
+        try { S.experience = JSON.parse(msg.data); } catch (_) {}
+      });
+      subscribe('/rover/battery', 'sensor_msgs/msg/BatteryState', onBattery, { throttle_rate: 1000, queue_length: 1 });
+      subscribe('/rover/vision_guard_status', 'std_msgs/msg/String', (msg) => {
+        try { S.vision = JSON.parse(msg.data); } catch (_) { S.vision = null; }
+      }, { throttle_rate: 1000, queue_length: 1 });
+      subscribe('/radar/people', 'geometry_msgs/msg/PoseArray', onRadar, { throttle_rate: 100, queue_length: 1 });
+      subscribe('/radar/status', 'std_msgs/msg/String', (msg) => {
+        try { S.radarStatus = JSON.parse(msg.data); S.radarStatusAt = performance.now(); } catch (_) {}
+        updateUI();
+      });
+      syncOptional();
+    }
+
+    // heavy topics, subscribed only while they are on screen
+    const optional = {
+      costmap: { on: () => S.layer === 'costmap', sub: null,
+        open: () => subscribe('/global_costmap/costmap', 'nav_msgs/msg/OccupancyGrid', (msg) => onMap('costmap', msg), { compression: 'png' }) },
+      // ~7 frames a second leaves the link free for drive commands
+      camera: { on: () => S.camOpen, sub: null,
+        open: () => subscribe(CAMERA_TOPIC, 'sensor_msgs/msg/CompressedImage', onFrame, { throttle_rate: 150, queue_length: 1 }) },
+    };
+    function syncOptional() {
+      Object.values(optional).forEach((o) => {
+        const want = o.on() && !!S.ros;
+        if (want && !o.sub) o.sub = o.open();
+        if (!want && o.sub) {
+          try { o.sub.unsubscribe(); } catch (_) {}
+          S.subs = S.subs.filter((t) => t !== o.sub);
+          o.sub = null;
+        }
+      });
+    }
+
+    function setConnState(state) {
+      S.connState = state;
+      if (state !== 'connected') Object.values(optional).forEach((o) => { o.sub = null; });
+      updateUI();
+    }
+
+    // ---------- incoming data ----------
+
+    // Keeps the rover on screen while it drives: when it gets within a margin of the edge of the
+    // visible map, the view slides along with it. Only if it was on screen to begin with, so
+    // panning away to look at another part of the map still works, and never during a drag or pinch.
+    function keepRoverInView(wasVisible) {
+      if (!wasVisible || !S.pose || pointers.size) return;
+      if (S.view.follow && S.view.mode === 'heading') return; // already locked on the rover
+      const r = visibleRect();
+      const m = Math.min(110, 0.22 * Math.min(r.x1 - r.x0, r.y1 - r.y0));
+      const p = toScreen(S.pose.x, S.pose.y, viewCenter());
+      const sx = p.x < r.x0 + m ? r.x0 + m - p.x : p.x > r.x1 - m ? r.x1 - m - p.x : 0;
+      const sy = p.y < r.y0 + m ? r.y0 + m - p.y : p.y > r.y1 - m ? r.y1 - m - p.y : 0;
+      if (!sx && !sy) return;
+      // move the camera so the rover lands back on the margin line (screen px -> world m)
+      const cos = Math.cos(S.view.rot), sin = Math.sin(S.view.rot);
+      const rx = sx / S.view.ppm, ry = -sy / S.view.ppm;
+      S.view.cx -= rx * cos - ry * sin;
+      S.view.cy -= rx * sin + ry * cos;
+    }
+    function roverOnScreen() {
+      if (!S.pose) return false;
+      const r = visibleRect();
+      const p = toScreen(S.pose.x, S.pose.y, viewCenter());
+      return p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
+    }
+
+    // /rover/pose is the rover on the SLAM map, which is what the map, goals and radar dots use.
+    // /odom drifts away from the map over time, so it only fills in before SLAM is up.
+    function onMapPose(msg) {
+      S.poseAt = performance.now();
+      setPose(msg.pose);
+    }
+    function onOdom(msg) {
+      if (performance.now() - S.poseAt < 2000) return;
+      setPose(msg.pose.pose);
+    }
+    function setPose(pose) {
+      const first = !S.pose;
+      const wasVisible = roverOnScreen();
+      const q = pose.orientation;
+      S.pose = {
+        x: pose.position.x,
+        y: pose.position.y,
+        yaw: Math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z)),
+      };
+      // follow the rover from its first pose, unless the view was already moved by hand
+      if (first && !S.view.touched && S.view.mode === 'heading') recenter();
+      keepRoverInView(wasVisible);
+      requestRender();
+      updateRecenter();
+    }
+
+    const fmt = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
+    function onCmd(msg) {
+      const x = msg.linear.x, z = msg.angular.z;
+      $('vel-lin').textContent = fmt(x);
+      $('vel-ang').textContent = fmt(z);
+      $('kv-lin').textContent = `${fmt(x)} m/s`;
+      $('kv-ang').textContent = `${fmt(z)} rad/s`;
+      const moving = Math.abs(x) > 0.005 || Math.abs(z) > 0.005;
+      if (moving && S.lagStart) {
+        const ms = performance.now() - S.lagStart;
+        S.lag = S.lag ? S.lag * 0.7 + ms * 0.3 : ms;
+        S.lagStart = 0;
+        $('vel-lag').textContent = DEMO ? '' : `${Math.round(S.lag)} ms`;
+        $('kv-lag').textContent = `${Math.round(S.lag)} ms${DEMO ? ' (demo)' : ''}`;
+      }
+      S.cmdZero = !moving;
+    }
+
+    // the rover's own stop latch and collision_monitor's verdict (rover_master_node, 5 Hz)
+    function onSafety(msg) {
+      let st;
+      try { st = JSON.parse(msg.data); } catch (_) { return; }
+      S.safety = st;
+      if (st.estop !== S.latched) {
+        S.latched = st.estop;
+        if (S.latched) releaseDriving();
+      }
+      updateUI();
+    }
+
+    // how a Nav2 goal ended (rover_master_node watches Nav2's goal status)
+    function onNavEvent(msg) {
+      let ev;
+      try { ev = JSON.parse(msg.data); } catch (_) { return; }
+      if (ev.event === 'unreachable') {
+        S.goal = null;
+        S.path = [];
+        S.navFailAt = performance.now();
+        toast(ev.reason === 'no route on the map' ? 'no route to that goal' : "goal can't be reached");
+        setTimeout(updateUI, 8100);
+      } else if (ev.event === 'reached') {
+        S.goal = null;
+        S.path = [];
+        toast('goal reached');
+      } else if (ev.event === 'explored') {
+        S.goal = null;
+        S.path = [];
+        toast(ev.returning ? (ev.closed ? 'auto-map done · returning' : `auto-map done (${ev.left} spots out of reach) · returning`)
+          : 'auto-map done');
+      } else if (ev.event === 'retrying') {
+        toast(`trying again (${ev.attempt})`);
+      } else if (ev.event === 'explore_pass') {
+        toast(`auto-map pass ${ev.n}`);
+      } else if (ev.event === 'home') {
+        S.goal = null;
+        S.path = [];
+        toast('back at the start');
+      } else if (ev.event === 'home_failed') {
+        toast("couldn't get back to the start");
+      } else if (ev.event === 'map_check') {
+        toast(!ev.ok ? "map doesn't fit here: set rover position"
+          : ev.need_auto ? 'map fits · switch to auto to test it' : ev.will_test ? 'map fits · testing' : 'map fits');
+      } else if (ev.event === 'map_verified') {
+        S.goal = null;
+        S.path = [];
+        toast('map verified');
+      } else if (ev.event === 'map_test_failed') {
+        toast('map test failed');
+      }
+      updateUI();
+      requestRender();
+    }
+
+    function onBattery(msg) {
+      S.battery = { v: msg.voltage, pct: msg.percentage };
+      S.batteryAt = performance.now();
+      updateUI();
+    }
+
+    function onRadar(msg) {
+      S.radar = (msg.poses || []).map((p) => ({ x: p.position.x, y: p.position.y }));
+      S.radarAt = performance.now();
+      requestRender();
+    }
+
+    function onMap(layer, msg) {
+      S.maps[layer] = msg;
+      S.imgs[layer] = prerenderGrid(msg, layer === 'costmap');
+      if (layer === 'slam') {
+        S.bounds = knownBounds(msg);
+        // the first map, or a growing one in the overview, is fitted again so nobody has to zoom
+        if (!S.view.fitted || (S.view.follow && !S.view.touched && S.view.mode === 'north')) recenter();
+        S.view.fitted = true;
+      }
+      updateUI();
+      requestRender();
+    }
+
+    // rosbridge sends a CompressedImage's bytes as base64, so it can go straight into an <img>
+    function onFrame(msg) {
+      if (!S.camOpen || S.mjpeg) return;
+      const type = (msg.format || '').includes('png') ? 'png' : 'jpeg';
+      $('cam-img').src = `data:image/${type};base64,${msg.data}`;
+      S.camAt = performance.now();
+      $('cam-note').hidden = true;
+    }
+
+    // ---------- headlights ----------
+    // rover_master_node passes the mode to the Arduino, which switches the lights (and runs auto
+    // from its light sensor); the state says what the Arduino last reported
+
+    const LIGHT_MODES = ['off', 'on', 'auto'];
+
+    function setLights(mode) {
+      if (!S.pub.lights || !S.connected) { toast(blockedReason() || 'not connected'); return; }
+      S.pub.lights.publish(new ROSLIB.Message({ data: mode }));
+      S.lights = { ...(S.lights || {}), mode };
+      renderLights();
+      toast(`headlights: ${mode}`);
+    }
+    function cycleLights() {
+      const i = LIGHT_MODES.indexOf((S.lights && S.lights.mode) || 'auto');
+      setLights(LIGHT_MODES[(i + 1) % LIGHT_MODES.length]);
+    }
+
+    function renderLights() {
+      const st = S.lights;
+      const mode = (st && st.mode) || 'auto';
+      const on = st && st.reported ? st.on : mode === 'on';
+      const btn = $('btn-lights');
+      btn.dataset.mode = mode;
+      btn.setAttribute('aria-pressed', String(!!on));
+      btn.setAttribute('aria-label', `Headlights: ${mode}${st && st.reported ? (on ? ', on' : ', off') : ''}`);
+      btn.disabled = !S.connected;
+      document.querySelectorAll('[data-lights]').forEach((b) => {
+        b.setAttribute('aria-checked', String(b.dataset.lights === mode));
+        b.disabled = !S.connected;
+      });
+      const sub = $('lights-sub');
+      sub.textContent = !S.connected ? 'not connected'
+        : !st ? 'no reply from the rover'
+          : !st.reported ? 'no reply from the Arduino yet'
+            : `${st.on ? 'on' : 'off'} · light ${st.ldr}`;
+      sub.style.color = S.connected && st && !st.reported ? 'var(--warn)' : '';
+    }
+
+    // Two kinds of camera: the C922 + YOLO node serves boxed video as MJPEG on :5000 (and what it
+    // sees on /status), a RealSense comes through rosbridge (CAMERA_TOPIC). Whichever answers is shown.
+    const mjpegBase = () => `http://${host}:${MJPEG_PORT}`;
+    let camPoll = 0;
+    function setCamera(open) {
+      S.camOpen = open;
+      store.set('rover.cam', open ? '1' : '0');
+      S.camAt = performance.now();
+      S.mjpeg = false;
+      S.camStatus = null;
+      $('cam').hidden = !open;
+      $('cam-img').removeAttribute('src'); // also closes an MJPEG stream
+      $('cam-det').hidden = true;
+      $('cam-note').textContent = 'waiting for the camera…';
+      $('cam-note').hidden = false;
+      $('btn-cam').setAttribute('aria-pressed', String(open));
+      clearInterval(camPoll);
+      if (open && host && !DEMO) {
+        pollCamStatus();
+        camPoll = setInterval(pollCamStatus, 1000);
+      }
+      syncOptional();
+    }
+
+    async function pollCamStatus() {
+      let st;
+      try {
+        const r = await fetch(`${mjpegBase()}/status`, { cache: 'no-store' });
+        st = await r.json();
+      } catch (_) { return; } // no C922 node: a RealSense through rosbridge may still show
+      if (!S.camOpen) return;
+      S.camStatus = st;
+      if (st.camera_online) {
+        S.camAt = performance.now();
+        if (!S.mjpeg) {
+          S.mjpeg = true;
+          $('cam-img').src = `${mjpegBase()}/video_feed`;
+          $('cam-note').hidden = true;
+        }
+      }
+      renderCamDet();
+    }
+
+    function renderCamDet() {
+      const st = S.camStatus, el = $('cam-det');
+      if (!st || !st.camera_online) { el.hidden = true; return; }
+      const counts = {}, near = {};
+      (st.objects || []).forEach((o) => {
+        counts[o.class] = (counts[o.class] || 0) + 1;
+        if (o.dist_m !== undefined) near[o.class] = Math.min(near[o.class] ?? 99, o.dist_m);
+      });
+      // "chair 0.9 m": how far past the bumper, from where it meets the floor
+      const parts = Object.entries(counts).map(([k, n]) => (n > 1 ? `${k} ×${n}` : k) + (near[k] !== undefined ? ` ${near[k].toFixed(1)} m` : ''));
+      const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+      let html = st.person_detected ? '<b>person</b> · ' : '';
+      html += esc(parts.filter((t) => !t.startsWith('person')).join(' · ') || (st.person_detected ? '' : 'nothing'));
+      html += ` · ${st.fps.toFixed(1)} fps`;
+      // which one is slow: the camera itself (low light) or YOLO (busy CPU)
+      if (st.camera_fps !== undefined && st.fps < 8) html += ` (camera ${st.camera_fps.toFixed(0)} fps, yolo ${st.infer_ms} ms)`;
+      const v = S.vision;
+      if (v && v.enabled) html += ` · guard ${esc(String(v.state).toLowerCase().replace(/_/g, ' '))}`;
+      el.innerHTML = html;
+      el.hidden = false;
+    }
+
+    function prerenderGrid(msg, isCostmap) {
+      const { width, height } = msg.info;
+      const off = document.createElement('canvas');
+      off.width = width;
+      off.height = height;
+      const octx = off.getContext('2d');
+      const img = octx.createImageData(width, height);
+      const px = img.data;
+      const data = msg.data;
+      for (let i = 0; i < data.length; i++) {
+        const v = data[i];
+        const row = (i / width) | 0;
+        const o = ((height - 1 - row) * width + (i % width)) * 4;
+        let c;
+        if (v === -1 || v === 255) continue; // unknown stays transparent
+        if (v === 0) c = COLORS.free;
+        else if (!isCostmap || v >= 100) c = COLORS.occupied;
+        else if (v >= 99) c = COLORS.costHigh;
+        else {
+          const t = v / 98;
+          c = [0, 1, 2].map((k) => Math.round(COLORS.free[k] + (COLORS.costLow[k] - COLORS.free[k]) * t));
+        }
+        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+      }
+      octx.putImageData(img, 0, 0);
+      return off;
+    }
+
+    function onStats(msg) {
+      let st;
+      try { st = JSON.parse(msg.data); } catch (err) { console.error('Failed to parse system stats:', err); return; }
+      S.stats = st;
+      $('val-cpu').textContent = `${st.cpu_avg.toFixed(0)}%`;
+      $('val-ram').textContent = `${st.mem_percent.toFixed(0)}%`;
+      const temp = $('val-temp');
+      temp.textContent = `${st.temp.toFixed(1)}°`;
+      temp.style.color = st.temp >= 75 ? '#ff8b8f' : st.temp >= 65 ? 'var(--warn)' : '';
+      // one bar per core: 4 on the Pi 5, 6 on the Orin Nano
+      const cores = st.cores || [];
+      const rows = $('cores');
+      while (rows.children.length < cores.length) {
+        const row = document.createElement('div');
+        row.className = 'bar-row';
+        row.innerHTML = `<span>cpu ${rows.children.length}</span><span class="bar"><i></i></span><span>—</span>`;
+        rows.appendChild(row);
+      }
+      cores.forEach((c, i) => {
+        const [, track, val] = rows.children[i].children;
+        track.firstChild.style.width = `${Math.min(c, 100)}%`;
+        track.firstChild.classList.toggle('hot', c >= 85);
+        val.textContent = `${c.toFixed(0)}%`;
+      });
+      $('mem-bar').style.width = `${Math.min(st.mem_percent, 100)}%`;
+      $('mem-val').textContent = `${st.mem_used} / ${st.mem_total} MB`;
+      $('meta-tasks').textContent = `tasks ${st.tasks}`;
+      $('meta-load').textContent = `load ${(st.load || []).join(' ')}`;
+      $('meta-up').textContent = `up ${st.uptime}`;
+      renderProcs();
+      updateUI();
+    }
+
+    function renderProcs() {
+      const st = S.stats;
+      if (!st) return;
+      const io = S.tab === 'io';
+      const cols = io ? ['pid', 'user', 'read MB', 'write MB', 'command'] : ['pid', 'user', 'cpu %', 'mem %', 'command'];
+      const head = $('procs-head');
+      head.textContent = '';
+      const hr = head.insertRow();
+      cols.forEach((c) => { const th = document.createElement('th'); th.textContent = c; hr.appendChild(th); });
+      const body = $('procs-body');
+      body.textContent = '';
+      (io ? st.io_procs : st.procs || []).forEach((p) => {
+        const tr = body.insertRow();
+        const vals = io ? [p.pid, p.user, p.read_mb, p.write_mb, p.cmd] : [p.pid, p.user, p.cpu, p.mem, p.cmd];
+        vals.forEach((v, k) => { const td = tr.insertCell(); td.textContent = v; if (k === 4) td.className = 'cmd'; });
+      });
+    }
+
+    // ---------- the rover's system API (rover_web_node, same origin) ----------
+
+    async function api(path, body) {
+      if (DEMO) {
+        if (!window.ROVER_DEMO_API) throw new Error('no api');
+        return window.ROVER_DEMO_API.call(path, body);
+      }
+      if (!location.protocol.startsWith('http')) throw new Error('no api');
+      const res = await fetch(path, body === undefined
+        ? { cache: 'no-store' }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.status === 404 || !(res.headers.get('Content-Type') || '').includes('json')) throw new Error('no api');
+      return res.json();
+    }
+
+    // the stack's state when rover-web.service manages it, else null
+    function sysState() {
+      return S.api && S.sys && S.sys.manage_stack ? S.sys.stack.state : null;
+    }
+    function stackDown() {
+      const st = sysState();
+      return st === 'stopped' || st === 'crashed' || st === 'stopping';
+    }
+
+    async function pollSystem() {
+      try {
+        S.sys = await api('/api/status');
+        S.api = true;
+        S.sysAt = performance.now();
+        adoptServedRover();
+        const st = sysState();
+        if (st === 'starting' || st === 'crashed') S.logTail = (await api('/api/logs?lines=8')).lines;
+      } catch (_) {
+        S.api = false;
+        S.sys = null;
+      }
+      onSystem();
+    }
+    setInterval(() => {
+      if (S.api !== false || performance.now() - S.sysAt > 20000) { S.sysAt = performance.now(); pollSystem(); }
+    }, 3000);
+
+    function onSystem() {
+      if (S.libReady && !stackDown() && !S.connected && !S.attempting) {
+        clearTimeout(S.retryTimer);
+        S.retry = 0;
+        connect();
+      }
+      updateUI();
+      if (!$('settings').hidden) renderSystem();
+    }
+
+    async function sysAction(path, body, busyText) {
+      if (busyText) toast(busyText);
+      try {
+        const res = await api(path, body);
+        if (res.status) S.sys = res.status;
+        toast(res.message);
+      } catch (_) {
+        toast("couldn't reach the rover");
+      }
+      onSystem();
+    }
+    const startStack = () => sysAction('/api/stack', { action: 'start' });
+    const stopStack = () => {
+      if (confirm('stop the rover?')) {
+        sysAction('/api/stack', { action: 'stop' });
+      }
+    };
+    const restartStack = () => {
+      if (confirm('restart the rover? an unsaved map is lost.')) {
+        sysAction('/api/stack', { action: 'restart' });
+      }
+    };
+    function power(action) {
+      const dev = devLabel();
+      const ask = action === 'reboot' ? `restart the ${dev}?` : `shut down the ${dev}? it has to be switched back on by hand.`;
+      if (confirm(ask)) sysAction('/api/power', { action });
+    }
+
+    // ---------- which rover: Pi or Jetson ----------
+
+    function devLabel() { return ROVERS[rover].label; }
+
+    // the API is same-origin, so the server that sent this page is the rover it controls: talk
+    // ROS to that one too, and remember its address under whichever computer it says it is
+    let adopted = false;
+    function adoptServedRover() {
+      if (adopted || DEMO || !S.sys) return;
+      adopted = true;
+      const kind = S.sys.device && S.sys.device.kind;
+      if (!ROVERS[kind]) return; // a laptop running rover_web_node: leave the choice alone
+      rover = kind;
+      store.set('rover.profile', kind);
+      if (!params.get('host') && host !== location.hostname) {
+        host = location.hostname;
+        S.everConnected = false;
+        S.retry = 0;
+        if (S.libReady) connect();
+      }
+      saveAddr(kind, host, port);
+      updateUI();
+    }
+
+    function pickRover(id) {
+      if (id === rover && !pendingRover) return;
+      if (DEMO) {
+        store.set('rover.profile', id);
+        const q = new URLSearchParams(location.search);
+        q.set('rover', id);
+        location.search = queryString(q);
+        return;
+      }
+      const a = addrOf(id);
+      if (!a.host) { pendingRover = id; showAddressForm(); return; }
+      goRover(id, a.host, a.port);
+    }
+
+    function goRover(id, h, p) {
+      pendingRover = null;
+      saveAddr(id, h, p);
+      store.set('rover.profile', id);
+      if (S.api) {
+        // served by a rover: open the page from the other rover's own server, so start / stop,
+        // maps and logs go to it as well
+        const q = new URLSearchParams(location.search);
+        q.delete('host');
+        q.delete('port');
+        q.set('rover', id);
+        Object.keys(ROVERS).forEach((r) => { const x = addrOf(r); if (x.host) q.set(r, `${x.host}:${x.port}`); });
+        location.href = `${location.protocol}//${h}${location.port ? `:${location.port}` : ''}${location.pathname}${queryString(q)}`;
+        return;
+      }
+      // a local copy of the page (Live Preview, a file): only the ROS link moves
+      rover = id;
+      host = h;
+      port = p;
+      S.everConnected = false;
+      S.retry = 0;
+      setSettings(false);
+      connect();
+    }
+
+    function renderRover() {
+      const shown = pendingRover || rover;
+      document.querySelectorAll('[data-rover]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.rover === shown)));
+      document.querySelectorAll('.dev-name').forEach((el) => { el.textContent = devLabel(); });
+      const sys = S.api && S.sys;
+      const model = sys && sys.device && sys.device.model;
+      const distro = sys ? sys.ros_distro : '';
+      $('rover-sub').textContent = pendingRover
+        ? `enter the ${ROVERS[pendingRover].label}'s address below`
+        : model ? `${model}${distro ? ` · ${distro}` : ''}` : `${ROVERS[rover].name} · ${ROVERS[rover].distro}`;
+    }
+
+    function ago(seconds) {
+      const s = Math.max(0, Math.round(seconds));
+      if (s < 60) return `${s} s`;
+      if (s < 3600) return `${Math.round(s / 60)} min`;
+      return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+    }
+
+    function renderSystem() {
+      renderRover();
+      const managed = !!sysState();
+      $('sys-managed').hidden = !managed;
+      $('sys-manual').hidden = managed;
+      if (!managed) { refreshJoyStatus(); return; }
+      const { stack, config, now } = S.sys;
+      const st = stack.state;
+      const label = {
+        running: 'running', starting: 'starting…', stopping: 'stopping…', stopped: 'off', crashed: 'stopped (error)',
+      }[st] || st;
+      $('sys-state').firstChild.textContent = label;
+      $('sys-sub').textContent = st === 'running' ? ago(now - stack.since) : '';
+      const up = st === 'running' || st === 'starting';
+      $('btn-sys-start').hidden = up || st === 'stopping';
+      $('btn-sys-restart').hidden = !up;
+      $('btn-sys-stop').hidden = !up;
+      // launch options apply on the next start; flag the ones the running stack doesn't have yet
+      const pending = (k) => up && !!stack.options && k in stack.options && stack.options[k] !== config[k];
+      $('sw-joy').setAttribute('aria-checked', String(!!config.use_joy));
+      $('joy-sub').hidden = !pending('use_joy');
+      $('joy-sub').style.color = 'var(--warn)';
+      const camSw = $('sw-camera'), camSub = $('camera-sub');
+      const noDriver = S.sys.camera_driver === false;
+      camSw.setAttribute('aria-checked', String(!!config.camera && !noDriver));
+      camSw.disabled = noDriver;
+      camSub.textContent = noDriver ? 'realsense2_camera is not installed' : 'restart to apply';
+      camSub.hidden = !noDriver && !pending('camera');
+      camSub.style.color = noDriver ? '' : 'var(--warn)';
+      $('sw-autostart').setAttribute('aria-checked', String(!!config.autostart));
+      $('power-row').hidden = !S.sys.can_power;
+    }
+
+    let logsTimer = 0;
+    async function refreshLogs() {
+      const pre = $('logs-body');
+      try {
+        const { lines } = await api('/api/logs?lines=400');
+        const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 24;
+        pre.textContent = lines.length ? lines.join('\n') : 'nothing printed yet.';
+        if (atEnd) pre.scrollTop = pre.scrollHeight;
+      } catch (_) {
+        pre.textContent = 'no logs: the rover service is not reachable.';
+      }
+    }
+    function syncPanels() {
+      document.body.classList.toggle('panel-open', ['settings', 'maps', 'logs'].some((id) => !$(id).hidden));
+    }
+
+    function setLogs(open) {
+      const p = $('logs');
+      if (p.hidden === !open) return;
+      p.hidden = !open;
+      syncPanels();
+      clearInterval(logsTimer);
+      if (!open) return;
+      setSettings(false);
+      setMapsPanel(false);
+      setSheet(false);
+      refreshLogs().then(() => { const pre = $('logs-body'); pre.scrollTop = pre.scrollHeight; });
+      logsTimer = setInterval(refreshLogs, 2000);
+    }
+
+    // ---------- maps ----------
+
+    const MAP_NAME = /^[A-Za-z0-9_-]{1,40}$/;
+
+    function defaultMapName() {
+      const d = new Date(), p = (n) => String(n).padStart(2, '0');
+      return `map-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+    }
+
+    function onMapsState(msg) {
+      let st;
+      try { st = JSON.parse(msg.data); } catch (_) { return; }
+      const sent = S.mapsSent;
+      if (sent && st.last && st.last.op === sent.op && st.last.name === sent.name && st.last.at * 1000 >= sent.at - 2000) {
+        S.mapsSent = null;
+        toast(st.last.message);
+        if ((st.last.op === 'load' || st.last.op === 'locate') && st.last.ok) {
+          S.loadedMap = st.last.name;
+          if (st.last.op === 'load') S.view.fitted = false;
+          S.goal = null;
+          S.path = [];
+          if (st.last.op === 'load') setTimeout(() => toast('wrong spot? maps → set rover position'), 2500);
+        }
+      }
+      S.mapsState = st;
+      renderMaps();
+    }
+
+    // files saved on the rover are served by rover_web_node next to the page
+    function roverFileUrl(name, file) {
+      const base = location.protocol.startsWith('http') && location.hostname === host
+        ? location.origin : `http://${host}:8080`;
+      return `${base}/maps/${encodeURIComponent(name)}/${encodeURIComponent(file)}`;
+    }
+
+    function renderMaps() {
+      const st = S.mapsState;
+      const list = $('maps-list');
+      list.textContent = '';
+      const maps = (st && st.maps) || [];
+      const busy = !!(st && st.busy) || !!S.mapsSent;
+      maps.forEach((m) => {
+        const li = document.createElement('li');
+        const info = document.createElement('div');
+        info.style.minWidth = '0';
+        const name = document.createElement('div');
+        name.className = 'map-name';
+        name.textContent = m.name;
+        const when = document.createElement('div');
+        when.className = 'map-when';
+        when.textContent = new Date(m.saved * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        info.append(name, when);
+        const row = document.createElement('div');
+        row.className = 'row';
+        if (!DEMO) {
+          (m.files || []).filter((f) => f.endsWith('.pgm') || f.endsWith('.png')).slice(0, 1).forEach((f) => {
+            const a = document.createElement('a');
+            a.className = 'icon-btn';
+            a.href = roverFileUrl(m.name, f);
+            a.download = f;
+            a.title = `Download ${f}`;
+            a.setAttribute('aria-label', `Download ${m.name}`);
+            a.innerHTML = '<svg class="i"><use href="#i-download"/></svg>';
+            row.appendChild(a);
+          });
+        }
+        const load = document.createElement('button');
+        load.type = 'button';
+        load.className = 'btn btn-tonal';
+        load.textContent = 'load';
+        load.disabled = busy || !canGoal();
+        load.addEventListener('click', () => loadMap(m.name));
+        row.appendChild(load);
+        li.append(info, row);
+        list.appendChild(li);
+      });
+      $('maps-empty').hidden = maps.length > 0;
+      $('btn-save').disabled = busy || !isLive();
+      let status = '';
+      if (!S.connected) status = 'not connected';
+      else if (!st && performance.now() - S.mapsSince > 5000) status = "the rover isn't answering map requests";
+      else if (S.mapsSent) status = S.mapsSent.op === 'save' ? `saving ${S.mapsSent.name}…` : `loading ${S.mapsSent.name}…`;
+      else if (st && st.last) status = st.last.message;
+      const el = $('maps-status');
+      el.textContent = status;
+      el.hidden = !status;
+      el.style.color = st && st.last && !st.last.ok && !S.mapsSent ? 'var(--warn)' : '';
+      const loc = $('btn-locate');
+      loc.hidden = !S.loadedMap;
+      loc.disabled = busy || !isLive();
+      if (S.loadedMap) loc.lastChild.textContent = `set rover position on ${S.loadedMap}`;
+    }
+
+    function sendMapCmd(op, name, extra) {
+      if (!S.pub.maps || !isLive()) { toast(blockedReason()); return false; }
+      S.mapsSent = { op, name, at: Date.now() };
+      S.pub.maps.publish(new ROSLIB.Message({ data: JSON.stringify({ op, name, ...(extra || {}) }) }));
+      setTimeout(() => { if (S.mapsSent && S.mapsSent.name === name) { S.mapsSent = null; renderMaps(); toast(`no answer about ${name}`); } }, 30000);
+      renderMaps();
+      return true;
+    }
+
+    function saveMap(name) {
+      if (!MAP_NAME.test(name)) { toast('use letters, numbers, - and _ (max 40)'); return; }
+      if (!S.maps.slam) { toast('no map yet'); return; }
+      if (sendMapCmd('save', name)) downloadMap(name);
+    }
+
+    // SLAM can't find the rover on a map from nothing (it isn't GPS); from a rough guess it snaps to
+    // the exact spot. The guess: where the rover was parked when the map was saved, or a click.
+    function loadMap(name) {
+      const m = ((S.mapsState && S.mapsState.maps) || []).find((x) => x.name === name);
+      const where = m && m.parked ? 'where it was parked when this map was saved'
+        : 'where this map was started';
+      const ok = confirm(`load "${name}"? the rover starts ${where}. if it's somewhere else, use "set rover position" after loading.`);
+      if (ok) sendMapCmd('load', name);
+    }
+
+    // "the rover is here": press on the map where the rover is, drag the way it faces, let go
+    function setLocateMode(on) {
+      if (on && (!S.loadedMap || !isLive())) { toast(S.loadedMap ? blockedReason() : 'load a map first'); return; }
+      S.locateMode = on;
+      if (!on && S.drag && S.drag.locate) S.drag = null;
+      if (on) { setMapsPanel(false); setGoalMode(false); toast('press where the rover is, drag to aim'); }
+      updateUI();
+      requestRender();
+    }
+    function locateYaw(d) {
+      const dx = d.cur.x - d.start.x, dy = d.cur.y - d.start.y;
+      return Math.hypot(dx, dy) > 0.15 ? Math.atan2(dy, dx) : (S.pose ? S.pose.yaw : 0);
+    }
+
+    function saveBlob(blob, filename) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+
+    // the copy is a map_server image + yaml, so nav2's map_server can open it too
+    function downloadMap(name) {
+      const m = S.maps.slam;
+      if (!m) { toast('no map yet'); return; }
+      const { width, height, resolution, origin } = m.info;
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const g = c.getContext('2d');
+      const img = g.createImageData(width, height);
+      for (let i = 0; i < m.data.length; i++) {
+        const v = m.data[i];
+        const o = ((height - 1 - ((i / width) | 0)) * width + (i % width)) * 4;
+        const shade = v === -1 || v === 255 ? 205 : v >= 65 ? 0 : v <= 25 ? 254 : 205;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = shade;
+        img.data[o + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      c.toBlob((b) => b && saveBlob(b, `${name}.png`), 'image/png');
+      const yaml = `image: ${name}.png\nmode: trinary\nresolution: ${resolution}\n`
+        + `origin: [${origin.position.x}, ${origin.position.y}, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n`;
+      setTimeout(() => saveBlob(new Blob([yaml], { type: 'text/yaml' }), `${name}.yaml`), 400);
+    }
+
+    function setMapsPanel(open) {
+      const p = $('maps');
+      p.hidden = !open;
+      syncPanels();
+      $('btn-maps').setAttribute('aria-expanded', String(open));
+      if (open) {
+        setSheet(false);
+        setSettings(false);
+        setLogs(false);
+        $('help').hidden = true;
+        if (!$('in-map-name').value) $('in-map-name').value = defaultMapName();
+        renderMaps();
+      }
+    }
+
+    // ---------- outgoing commands ----------
+
+    // roslib queues publishes made while disconnected and sends them on reconnect,
+    // so drive commands are only sent on a live link
+    function publishJoy() {
+      if (!S.pub.joy || !S.connected) return;
+      S.pub.joy.publish(new ROSLIB.Message({
+        header: { stamp: { sec: 0, nanosec: 0 }, frame_id: '' },
+        axes: [parseFloat(S.axes.ang.toFixed(3)), parseFloat(S.axes.lin.toFixed(3))],
+        buttons: [],
+      }));
+    }
+
+    function publishNavGoal(x, y, yaw) {
+      S.pub.goal.publish(new ROSLIB.Message({
+        header: { stamp: { sec: Math.floor(Date.now() / 1000), nanosec: 0 }, frame_id: 'map' },
+        pose: {
+          position: { x: parseFloat(x), y: parseFloat(y), z: 0.0 },
+          orientation: { x: 0.0, y: 0.0, z: Math.sin(yaw / 2.0), w: Math.cos(yaw / 2.0) },
+        },
+      }));
+    }
+
+    const isLive = () => S.connected && !S.stale;
+    const canDrive = () => isLive() && !S.latched && S.manual;
+    const canGoal = () => isLive() && !S.latched;
+    function blockedReason() {
+      if (!S.connected) return 'not connected';
+      if (S.stale) return 'no data from the rover';
+      if (S.latched) return 'stopped: hold resume';
+      if (!S.manual) return 'switch to manual to drive';
+      return '';
+    }
+
+    function driveInput() {
+      if (sticks.some((s) => s.active)) return S.stickIn;
+      const g = readPad();
+      if (g && (Math.abs(g.lin) > DEADZONE || Math.abs(g.ang) > DEADZONE)) return g;
+      if (S.keysArmed && (S.keyOut.lin || S.keyOut.ang)) return S.keyOut;
+      return { lin: 0, ang: 0 };
+    }
+
+    // Keys act like a stick being pushed: the value builds to full over ~0.35 s instead of
+    // jumping there, Shift held = half, letting go (or pressing the opposite key) = centre at once.
+    const KEY_RAMP = 0.15;   // per PUBLISH_MS tick
+    function stepKeys() {
+      const k = S.keys, top = S.keySlow ? 0.5 : 1;
+      const want = S.keysArmed
+        ? { lin: (k.has('up') ? 1 : 0) - (k.has('down') ? 1 : 0), ang: (k.has('left') ? 1 : 0) - (k.has('right') ? 1 : 0) }
+        : { lin: 0, ang: 0 };
+      for (const a of ['lin', 'ang']) {
+        const now = S.keyOut[a], to = want[a] * top;
+        if (to === 0 || now * to < 0) S.keyOut[a] = 0;
+        else S.keyOut[a] = to > 0 ? Math.min(to, Math.max(now, DEADZONE) + KEY_RAMP) : Math.max(to, Math.min(now, -DEADZONE) - KEY_RAMP);
+      }
+    }
+
+    setInterval(() => {
+      pollPadButtons();
+      stepKeys();
+      // auto mode, and someone grabs a stick (or keys / pad): they take over, like a safety driver
+      if (!S.manual && isLive() && !S.latched) {
+        const want = driveInput();
+        if (Math.abs(want.lin) > DEADZONE || Math.abs(want.ang) > DEADZONE) takeOver();
+      }
+      const raw = canDrive() ? driveInput() : { lin: 0, ang: 0 };
+      const lin = Math.abs(raw.lin) < DEADZONE ? 0.0 : raw.lin * MAX_LINEAR_SCALE;
+      const ang = Math.abs(raw.ang) < DEADZONE ? 0.0 : raw.ang * MAX_ANGULAR_SCALE;
+      const moving = lin !== 0 || ang !== 0;
+      if (moving && !S.wasMoving && S.cmdZero) S.lagStart = performance.now();
+      if (S.lagStart && performance.now() - S.lagStart > 2000) S.lagStart = 0;
+      if (moving || S.wasMoving) { S.axes = { lin, ang }; publishJoy(); }
+      S.wasMoving = moving;
+    }, PUBLISH_MS);
+
+    function releaseDriving() {
+      sticks.forEach((s) => s.release());
+      S.stickIn = { lin: 0, ang: 0 };
+      S.keys.clear();
+      S.keyOut = { lin: 0, ang: 0 };
+      if (S.wasMoving) { S.axes = { lin: 0, ang: 0 }; publishJoy(); S.wasMoving = false; }
+    }
+
+    function stopAll() {
+      S.latched = true;
+      releaseDriving();
+      S.axes = { lin: 0, ang: 0 };
+      publishJoy();
+      setTimeout(publishJoy, 120);
+      setTimeout(publishJoy, 300);
+      // the rover turns exploring off and goes to manual, so a Nav2 goal can't drive it either
+      if (S.pub.stop && S.connected) S.pub.stop.publish(new ROSLIB.Message({}));
+      if (S.exploring && S.pub.explore && S.connected) S.pub.explore.publish(new ROSLIB.Message({ data: false }));
+      S.goal = null;
+      S.path = [];
+      setGoalMode(false);
+      updateUI();
+      requestRender();
+    }
+
+    function resume() {
+      S.latched = false;
+      if (S.pub.resume && S.connected) S.pub.resume.publish(new ROSLIB.Message({}));
+      updateUI();
+    }
+
+    function toggleExplore() {
+      if (!S.pub.explore || !S.connected) return;
+      if (!S.exploring && !canGoal()) { toast(blockedReason()); return; }
+      if (!S.exploring) ensureAuto();
+      S.pub.explore.publish(new ROSLIB.Message({ data: !S.exploring }));
+      toast(S.exploring ? 'auto-map off' : 'auto-map on');
+    }
+
+    // the rover only follows Nav2 in auto, so sending a goal or exploring switches to it
+    function ensureAuto() {
+      if (!S.manual) return;
+      toggleMode();
+      toast('switched to auto');
+    }
+
+    // to manual without letting go of the stick; the rover cancels its goal / exploring
+    function takeOver() {
+      S.manual = true;
+      S.pub.mode.publish(new ROSLIB.Message({ data: 'manual' }));
+      S.goal = null;
+      S.path = [];
+      toast('manual (goal cancelled)');
+      updateUI();
+      requestRender();
+    }
+
+    function toggleMode() {
+      if (!S.connected) { toast(blockedReason()); return; }
+      releaseDriving();
+      S.manual = !S.manual;
+      // the rover answers on /rover/mode, which corrects this if it refused (stopped, say)
+      S.pub.mode.publish(new ROSLIB.Message({ data: S.manual ? 'manual' : 'auto' }));
+      updateUI();
+    }
+
+    // a setting: while on, holding w a s d / arrows drives (manual mode only); letting go stops
+    function armKeys(on) {
+      S.keysArmed = on;
+      S.keys.clear();
+      S.keyOut = { lin: 0, ang: 0 };
+      store.set('rover.keys', on ? '1' : '0');
+      toast(on ? 'keyboard on: W A S D' : 'keyboard off');
+      updateUI();
+    }
+
+    // ---------- gamepad (a controller plugged into this computer) ----------
+
+    function readPad() {
+      if (!navigator.getGamepads || !document.hasFocus()) { S.pad = null; return null; }
+      const pads = Array.from(navigator.getGamepads()).filter(Boolean);
+      const p = pads.find((g) => g.mapping === 'standard') || pads[0];
+      S.pad = p || null;
+      if (!p || p.axes.length < 2) return null;
+      const lx = p.axes[0], ly = p.axes[1], rx = p.axes.length > 2 ? p.axes[2] : 0;
+      // left stick up/down is speed; steer with the right stick, or the left one like the PS5 on the Pi
+      return { lin: -ly, ang: Math.abs(rx) > DEADZONE ? -rx : -lx };
+    }
+
+    function pollPadButtons() {
+      readPad();
+      const p = S.pad;
+      if (!p) { S.padButtons = []; return; }
+      const pressed = p.buttons.map((b) => b.pressed);
+      const was = S.padButtons;
+      if (pressed[1] && !was[1]) stopAll();        // circle
+      if (pressed[0] && !was[0]) toggleMode();     // cross, same button the Pi uses
+      S.padButtons = pressed;
+    }
+
+    addEventListener('gamepadconnected', () => {
+      S.padSeen = true;
+      toast('controller connected');
+      updateUI();
+    });
+    addEventListener('gamepaddisconnected', () => { S.pad = null; S.padSeen = false; updateUI(); });
+
+    // ---------- sticks ----------
+
+    function makeStick(el, axes, onChange) {
+      const knob = el.querySelector('.knob');
+      let id = null;
+      function geom() {
+        const r = el.getBoundingClientRect();
+        const k = knob.offsetWidth;
+        return {
+          cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+          rx: Math.max(1, (r.width - k) / 2 - TRACK_INSET), ry: Math.max(1, (r.height - k) / 2 - TRACK_INSET),
+        };
+      }
+      function move(e) {
+        const g = geom();
+        let dx = axes.includes('x') ? e.clientX - g.cx : 0;
+        let dy = axes.includes('y') ? e.clientY - g.cy : 0;
+        if (axes === 'xy') {
+          const R = Math.min(g.rx, g.ry);
+          const d = Math.hypot(dx, dy);
+          if (d > R) { dx = (dx / d) * R; dy = (dy / d) * R; }
+          knob.style.transform = `translate(${dx}px, ${dy}px)`;
+          onChange(-dy / R, -dx / R);
+        } else {
+          dx = Math.max(-g.rx, Math.min(g.rx, dx));
+          dy = Math.max(-g.ry, Math.min(g.ry, dy));
+          knob.style.transform = `translate(${dx}px, ${dy}px)`;
+          onChange(axes === 'y' ? -dy / g.ry : null, axes === 'x' ? -dx / g.rx : null);
+        }
+      }
+      function release() {
+        if (id === null) return;
+        try { el.releasePointerCapture(id); } catch (_) {}
+        id = null;
+        el.classList.remove('active');
+        knob.style.transform = '';
+        onChange(axes.includes('y') ? 0 : null, axes.includes('x') ? 0 : null);
+        if (!sticks.some((s) => s.active) && S.wasMoving) {
+          S.axes = { lin: 0, ang: 0 };
+          publishJoy();
+          S.wasMoving = false;
+        }
+      }
+      el.addEventListener('pointerdown', (e) => {
+        poke();
+        // in auto, grabbing a stick takes over (switches to manual, cancels the goal)
+        if (!canDrive() && !S.manual && isLive() && !S.latched) takeOver();
+        if (!canDrive()) { toast(blockedReason()); return; }
+        id = e.pointerId;
+        try { el.setPointerCapture(id); } catch (_) {}
+        el.classList.add('active');
+        move(e);
+      });
+      el.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+      el.addEventListener('pointerup', (e) => { if (e.pointerId === id) release(); });
+      el.addEventListener('pointercancel', (e) => { if (e.pointerId === id) release(); });
+      el.addEventListener('lostpointercapture', (e) => { if (e.pointerId === id) release(); });
+      return { el, release, get active() { return id !== null; } };
+    }
+
+    const setIn = (lin, ang) => {
+      if (lin !== null) S.stickIn.lin = lin;
+      if (ang !== null) S.stickIn.ang = ang;
+    };
+    const stickSets = {
+      split: [makeStick($('throttle'), 'y', setIn), makeStick($('steer'), 'x', setIn)],
+      single: [makeStick($('stick'), 'xy', setIn)],
+    };
+    let sticks = stickSets[stickStyle];
+    function setStickStyle(style) {
+      releaseDriving();
+      document.body.classList.remove(`sticks-${stickStyle}`);
+      stickStyle = style;
+      document.body.classList.add(`sticks-${style}`);
+      sticks = stickSets[style];
+      store.set('rover.sticks', style);
+      updateUI();
+    }
+
+    // ---------- view ----------
+
+    const canvas = $('map');
+    const ctx = canvas.getContext('2d');
+    let cw = 0, ch = 0, dpr = 1;
+    let topSafe = 72, bottomSafe = 200;
+
+    function measureChrome() {
+      const top = document.querySelector('.topbar').getBoundingClientRect();
+      const bottom = $('bottom').getBoundingClientRect();
+      topSafe = top.bottom + 8;
+      bottomSafe = Math.max(0, ch - bottom.top + 8);
+      document.documentElement.style.setProperty('--top-safe', `${Math.round(topSafe)}px`);
+      document.documentElement.style.setProperty('--bottom-safe', `${Math.round(bottomSafe)}px`);
+    }
+
+    function visibleRect() {
+      let x1 = cw;
+      if (S.sheet && cw > 720) x1 = $('sheet').getBoundingClientRect().left - 8;
+      return { x0: 0, x1, y0: topSafe, y1: ch - bottomSafe };
+    }
+    function viewCenter() {
+      const r = visibleRect();
+      return { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 };
+    }
+    // screen = centre + ppm * flipY(rotate(-rot, world - camera)); toWorld is the exact inverse
+    function toScreen(wx, wy, c) {
+      const dx = wx - S.view.cx, dy = wy - S.view.cy;
+      const cos = Math.cos(S.view.rot), sin = Math.sin(S.view.rot);
+      return { x: c.x + (dx * cos + dy * sin) * S.view.ppm, y: c.y - (-dx * sin + dy * cos) * S.view.ppm };
+    }
+    function toWorld(sx, sy) {
+      const c = viewCenter();
+      const rx = (sx - c.x) / S.view.ppm, ry = -(sy - c.y) / S.view.ppm;
+      const cos = Math.cos(S.view.rot), sin = Math.sin(S.view.rot);
+      return { x: S.view.cx + rx * cos - ry * sin, y: S.view.cy + rx * sin + ry * cos };
+    }
+    // the same mapping as a canvas transform, for drawing in world metres
+    function worldTransform(c) {
+      ctx.translate(c.x, c.y);
+      ctx.scale(S.view.ppm, -S.view.ppm);
+      ctx.rotate(-S.view.rot);
+      ctx.translate(-S.view.cx, -S.view.cy);
+    }
+
+    function activeMap() {
+      const layer = S.layer === 'costmap' && S.maps.costmap ? 'costmap' : 'slam';
+      return S.maps[layer] ? { msg: S.maps[layer], img: S.imgs[layer] } : null;
+    }
+
+    // the mapped part of the grid in metres; slam_toolbox pads the grid with unknown cells
+    function knownBounds(msg) {
+      const { width, height, resolution, origin } = msg.info;
+      let c0 = width, c1 = -1, r0 = height, r1 = -1;
+      for (let i = 0; i < msg.data.length; i++) {
+        const v = msg.data[i];
+        if (v === -1 || v === 255) continue;
+        const r = (i / width) | 0, c = i % width;
+        if (c < c0) c0 = c;
+        if (c > c1) c1 = c;
+        if (r < r0) r0 = r;
+        if (r > r1) r1 = r;
+      }
+      if (c1 < 0) return null;
+      const x = origin.position.x, y = origin.position.y;
+      return { x0: x + c0 * resolution, y0: y + r0 * resolution, x1: x + (c1 + 1) * resolution, y1: y + (r1 + 1) * resolution };
+    }
+
+    // the zoom that fits bounds b on screen, centred on (cx, cy) and turned by rot
+    function ppmToFit(b, cx, cy, rot) {
+      const r = visibleRect();
+      const hw = (r.x1 - r.x0) / 2, hh = (r.y1 - r.y0) / 2;
+      const cos = Math.cos(rot), sin = Math.sin(rot);
+      let ex = 0.5, ey = 0.5; // never zoom in past a metre across
+      [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]].forEach(([x, y]) => {
+        const dx = x - cx, dy = y - cy;
+        ex = Math.max(ex, Math.abs(dx * cos + dy * sin));
+        ey = Math.max(ey, Math.abs(-dx * sin + dy * cos));
+      });
+      return clampPpm(Math.min(hw / ex, hh / ey) * 0.92);
+    }
+
+    // the whole mapped area, centred and north up
+    function fitView() {
+      const b = S.bounds;
+      if (!b) return;
+      S.view.cx = (b.x0 + b.x1) / 2;
+      S.view.cy = (b.y0 + b.y1) / 2;
+      S.view.rot = 0;
+      S.view.ppm = ppmToFit(b, S.view.cx, S.view.cy, 0);
+      requestRender();
+    }
+
+    const clampPpm = (p) => Math.max(3, Math.min(400, p));
+
+    function zoomAt(sx, sy, factor) {
+      const before = toWorld(sx, sy);
+      S.view.touched = true;
+      if (S.view.mode === 'north') S.view.follow = false; // zoom where the pointer is, not on the map's centre
+      S.view.ppm = clampPpm(S.view.ppm * factor);
+      if (!S.view.follow) {
+        const after = toWorld(sx, sy);
+        S.view.cx += before.x - after.x;
+        S.view.cy += before.y - after.y;
+      }
+      requestRender();
+    }
+    function zoomCenter(factor) { const c = viewCenter(); zoomAt(c.x, c.y, factor); }
+
+    function panBy(dx, dy) {
+      S.view.follow = false;
+      S.view.touched = true;
+      const cos = Math.cos(S.view.rot), sin = Math.sin(S.view.rot);
+      const rx = dx / S.view.ppm, ry = -dy / S.view.ppm;
+      S.view.cx -= rx * cos - ry * sin;
+      S.view.cy -= rx * sin + ry * cos;
+      updateRecenter();
+      requestRender();
+    }
+
+    // north up: the whole map, centred and straight, refitted as it grows.
+    // heading up: locked on the rover and turning with it, zoomed so the map fits around it.
+    function recenter() {
+      S.view.follow = true;
+      S.view.touched = false;
+      if (S.view.mode === 'heading' && S.pose) {
+        S.view.rot = S.pose.yaw - Math.PI / 2;
+        if (S.bounds) S.view.ppm = ppmToFit(S.bounds, S.pose.x, S.pose.y, S.view.rot);
+      } else {
+        fitView();
+      }
+      updateRecenter();
+      requestRender();
+    }
+    // shown once the view has been moved or zoomed by hand
+    function updateRecenter() {
+      $('btn-recenter').hidden = !S.bounds || (S.view.follow && !S.view.touched);
+    }
+
+    let renderQueued = false;
+    function requestRender() {
+      if (renderQueued) return;
+      renderQueued = true;
+      requestAnimationFrame(render);
+    }
+
+    function render() {
+      renderQueued = false;
+      if (S.view.follow && S.pose && S.view.mode === 'heading') {
+        S.view.cx = S.pose.x;
+        S.view.cy = S.pose.y;
+        S.view.rot = S.pose.yaw - Math.PI / 2;
+      }
+      if (S.view.mode === 'north') S.view.rot = 0;
+      $('compass-needle').style.transform = `rotate(${S.view.rot}rad)`;
+      const c = viewCenter();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = COLORS.ground;
+      ctx.fillRect(0, 0, cw, ch);
+      drawGrid(c);
+
+      const m = activeMap();
+      if (m) {
+        const { height, resolution, origin } = m.msg.info;
+        ctx.save();
+        worldTransform(c);
+        // the image's top row is the map's highest y
+        ctx.translate(origin.position.x, origin.position.y + height * resolution);
+        ctx.scale(resolution, -resolution);
+        ctx.imageSmoothingEnabled = resolution * S.view.ppm < 1.5;
+        ctx.drawImage(m.img, 0, 0);
+        ctx.restore();
+      }
+
+      if (S.path.length > 1) {
+        ctx.beginPath();
+        S.path.forEach((p, i) => { const s = toScreen(p.x, p.y, c); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+        ctx.strokeStyle = COLORS.path;
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      if (S.goal) drawArrowMarker(toScreen(S.goal.x, S.goal.y, c), S.goal.yaw - S.view.rot, COLORS.goal, 24);
+
+      // radar people (only sent while the rover stands still); fade out if the radar goes quiet
+      const radarAge = performance.now() - S.radarAt;
+      if (S.radar.length && radarAge < 1500) {
+        const rad = Math.max(6, 0.18 * S.view.ppm);
+        ctx.save();
+        ctx.globalAlpha = 1 - radarAge / 1500;
+        S.radar.forEach((pt) => {
+          const s = toScreen(pt.x, pt.y, c);
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255,159,67,0.35)';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ff9f43';
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ff9f43';
+          ctx.fill();
+        });
+        ctx.restore();
+        if (radarAge < 1500) setTimeout(requestRender, 100); // keep fading
+      }
+
+      if (S.drag && S.drag.locate) {
+        ctx.save();
+        ctx.globalAlpha = 0.6;
+        drawRobot(toScreen(S.drag.start.x, S.drag.start.y, c), locateYaw(S.drag) - S.view.rot);
+        ctx.restore();
+      } else if (S.drag) {
+        const a = toScreen(S.drag.start.x, S.drag.start.y, c);
+        drawArrowMarker(a, travelYaw(S.drag.start) - S.view.rot, COLORS.drag, 24);
+      }
+
+      if (S.pose) drawRobot(toScreen(S.pose.x, S.pose.y, c), S.pose.yaw - S.view.rot);
+      updateScale();
+    }
+
+    function drawGrid(c) {
+      const ppm = S.view.ppm;
+      const step = ppm >= 24 ? 1 : ppm >= 6 ? 5 : 10;
+      // world box covering the (possibly turned) screen
+      const corners = [toWorld(0, 0), toWorld(cw, 0), toWorld(0, ch), toWorld(cw, ch)];
+      const xs = corners.map((p) => p.x), ys = corners.map((p) => p.y);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      ctx.save();
+      worldTransform(c);
+      ctx.lineWidth = 1 / ppm;
+      for (let gx = Math.floor(x0 / step) * step; gx <= x1; gx += step) {
+        ctx.strokeStyle = Math.round(gx / step) % 5 === 0 ? COLORS.gridMajor : COLORS.grid;
+        ctx.beginPath(); ctx.moveTo(gx, y0); ctx.lineTo(gx, y1); ctx.stroke();
+      }
+      for (let gy = Math.floor(y0 / step) * step; gy <= y1; gy += step) {
+        ctx.strokeStyle = Math.round(gy / step) % 5 === 0 ? COLORS.gridMajor : COLORS.grid;
+        ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x1, gy); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function setViewMode(mode) {
+      S.view.mode = mode;
+      store.set('rover.view', mode);
+      recenter();
+      toast(mode === 'heading' ? 'heading up: follows the rover' : 'north up: whole map');
+      updateUI();
+    }
+
+    // our rover seen from above, front at +x: black deck, four big tyres, the LiDAR on its green
+    // mount and the camera on the nose. The rim is the LED strip, in the colour the real one shows:
+    // red manual, blue auto, green exploring.
+    function drawRobot(p, yaw) {
+      // to scale (ROVER_LEN x ROVER_WID incl. tyres), but never smaller than ~26 px long
+      const k = Math.max(1, 13 / (ROVER_LEN / 2 * S.view.ppm));
+      const L = ROVER_LEN / 2 * S.view.ppm * k;   // half length
+      const Wt = ROVER_WID / 2 * S.view.ppm * k;  // half width to the outside of the tyres
+      const r = L / 1.3;
+      const ww = Wt * 0.3, W = Wt - 0.8 * ww;     // tyre width, half width of the deck
+      const wl = L * 0.77;                        // 10 in tyres
+      const led = S.exploring ? '#3ddc84' : S.manual ? '#ff5449' : '#4d8dff';
+      const box = (x, y, w, h, rad) => {
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, y, w, h, rad); else ctx.rect(x, y, w, h);
+      };
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(-yaw);
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = '#9aa3b2';
+      ctx.fillStyle = '#2b2f37';
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {  // the tyres stick out past the deck
+          box(sx * L * 0.52 - wl / 2, sy * (W + ww * 0.3) - ww / 2, wl, ww, ww * 0.3);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      box(L - r * 0.12, -r * 0.3, r * 0.42, r * 0.6, r * 0.1);  // camera, hanging over the nose
+      ctx.fill();
+      ctx.stroke();
+      box(-L, -W, 2 * L, 2 * W, r * 0.22);
+      ctx.fillStyle = '#14161b';
+      ctx.fill();
+      ctx.save();
+      ctx.shadowColor = led;
+      ctx.shadowBlur = r * 0.7;
+      ctx.lineWidth = Math.max(2, r * 0.16);
+      ctx.strokeStyle = led;
+      ctx.stroke();
+      ctx.restore();
+      box(-r * 0.5, -r * 0.3, r * 0.5, r * 0.6, r * 0.08);      // LiDAR mount
+      ctx.fillStyle = '#35c279';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);                 // LiDAR
+      ctx.fillStyle = '#2b2f37';
+      ctx.fill();
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = '#cfd6e2';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawArrowMarker(p, yaw, color, len) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(-yaw);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(len + 4, 0); ctx.lineTo(len - 6, -6); ctx.lineTo(len - 6, 6); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = COLORS.ground; ctx.stroke();
+      ctx.restore();
+    }
+
+    function updateScale() {
+      const target = 90 / S.view.ppm;
+      const nice = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50].find((n) => n >= target) || 50;
+      $('scale-bar').style.width = `${Math.round(nice * S.view.ppm)}px`;
+      $('scale-label').textContent = nice < 1 ? `${Math.round(nice * 100)} cm` : `${nice} m`;
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      cw = canvas.clientWidth;
+      ch = canvas.clientHeight;
+      canvas.width = Math.round(cw * dpr);
+      canvas.height = Math.round(ch * dpr);
+      measureChrome();
+      requestRender();
+    }
+    addEventListener('resize', resize);
+    new ResizeObserver(() => { measureChrome(); requestRender(); }).observe($('bottom'));
+
+    // ---------- map gestures: pan, pinch, wheel, goal drag ----------
+
+    const pointers = new Map();
+    let pinch = null, tap = null;
+
+    function pinchState() {
+      const [a, b] = Array.from(pointers.values());
+      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      poke();
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (S.locateMode && pointers.size === 1) {
+        const w = toWorld(e.clientX, e.clientY);
+        S.drag = { start: w, cur: { ...w }, locate: true };
+        requestRender();
+        return;
+      }
+      if (S.goalMode && pointers.size === 1) {
+        if (!canGoal()) { toast(blockedReason()); setGoalMode(false); return; }
+        const w = toWorld(e.clientX, e.clientY);
+        S.drag = { start: w, cur: { ...w } };
+        requestRender();
+        return;
+      }
+      if (pointers.size === 1) tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
+      if (pointers.size === 2) {
+        tap = null;
+        if (S.drag) { S.drag = null; requestRender(); }
+        pinch = pinchState();
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const prev = pointers.get(e.pointerId);
+      if (!prev) return;
+      const cur = { x: e.clientX, y: e.clientY };
+      pointers.set(e.pointerId, cur);
+      if (S.drag) { S.drag.cur = toWorld(cur.x, cur.y); requestRender(); return; }
+      if (pointers.size === 2 && pinch) {
+        const p = pinchState();
+        zoomAt(p.mx, p.my, p.d / pinch.d);
+        panBy(p.mx - pinch.mx, p.my - pinch.my);
+        pinch = p;
+        return;
+      }
+      if (pointers.size === 1) {
+        if (tap && Math.hypot(cur.x - tap.x, cur.y - tap.y) > 6) tap = null;
+        if (!tap) panBy(cur.x - prev.x, cur.y - prev.y);
+      }
+    });
+
+    // Nav2 ends every path facing the way the rover drove in (use_final_approach_orientation),
+    // so a goal's heading is only for show: point it from the rover to the goal
+    const travelYaw = (p) => (S.pose ? Math.atan2(p.y - S.pose.y, p.x - S.pose.x) : 0);
+
+    function endPointer(e, cancelled) {
+      if (!pointers.has(e.pointerId)) return;
+      if (S.drag && S.drag.locate && !cancelled) {
+        const { start } = S.drag;
+        const yaw = locateYaw(S.drag);
+        sendMapCmd('locate', S.loadedMap, { x: start.x, y: start.y, yaw });
+        S.locateMode = false;
+        updateUI();
+      } else if (S.drag && !cancelled) {
+        const { start } = S.drag;
+        const yaw = travelYaw(start);
+        S.goal = { x: start.x, y: start.y, yaw };
+        publishNavGoal(start.x, start.y, yaw);
+        toast('goal sent');
+        ensureAuto();
+        setGoalMode(false);
+      }
+      S.drag = null;
+      pointers.delete(e.pointerId);
+      if (!cancelled && tap && tap.id === e.pointerId && performance.now() - tap.t < 350 && tap.type !== 'mouse') {
+        S.idle ? poke() : goIdle(true);
+      }
+      tap = null;
+      pinch = pointers.size === 2 ? pinchState() : null;
+      requestRender();
+    }
+    canvas.addEventListener('pointerup', (e) => endPointer(e, false));
+    canvas.addEventListener('pointercancel', (e) => endPointer(e, true));
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      poke();
+      const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
+      zoomAt(e.clientX, e.clientY, f);
+    }, { passive: false });
+    canvas.addEventListener('dblclick', (e) => { if (!S.goalMode) zoomAt(e.clientX, e.clientY, 2); });
+
+    // ---------- chrome ----------
+
+    let idleTimer = 0;
+    function blocksIdle() {
+      const a = document.activeElement;
+      return S.goalMode || S.drag || pointers.size > 0 || S.sheet || sticks.some((s) => s.active)
+        || S.keys.size > 0 || S.latched || !$('notice').hidden || !$('settings').hidden || !$('help').hidden || !$('maps').hidden || !$('logs').hidden
+        || (a && a !== document.body && a.matches(':focus-visible'))
+        || !!document.querySelector('#btn-compass:hover, .top-right:hover, .dock:hover, #drive-left:hover, #steer-wrap:hover, #btn-recenter:hover, #vel:hover');
+    }
+    function goIdle(force) {
+      clearTimeout(idleTimer);
+      if (blocksIdle() && !(force && !S.goalMode && !S.sheet)) { idleTimer = setTimeout(goIdle, 1000); return; }
+      S.idle = true;
+      document.body.classList.add('idle');
+    }
+    function poke() {
+      if (S.idle) { S.idle = false; document.body.classList.remove('idle'); }
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(goIdle, IDLE_MS);
+    }
+    ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach((ev) => addEventListener(ev, poke, { passive: true }));
+
+    let toastTimer = 0;
+    function toast(text) {
+      if (!text) return;
+      const t = $('toast');
+      t.textContent = text;
+      t.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
+    }
+
+    function setGoalMode(on) {
+      if (on && !canGoal()) { toast(blockedReason()); return; }
+      S.goalMode = on;
+      if (!on) S.drag = null;
+      if (on) toast('tap where to go');
+      updateUI();
+      requestRender();
+    }
+
+    function setLayer(layer) {
+      S.layer = layer;
+      syncOptional();
+      if (layer === 'costmap' && !S.maps.costmap) toast('waiting for the costmap');
+      updateUI();
+      requestRender();
+    }
+
+    function setSheet(open) {
+      if (open) { setMapsPanel(false); setSettings(false); setLogs(false); }
+      S.sheet = open;
+      const sh = $('sheet');
+      sh.classList.toggle('open', open);
+      sh.setAttribute('aria-hidden', String(!open));
+      $('btn-stats').setAttribute('aria-expanded', String(open));
+      requestRender();
+    }
+
+    function setSettings(open, focusAddress) {
+      const p = $('settings');
+      if (p.hidden === !open) return;
+      p.hidden = !open;
+      syncPanels();
+      $('conn').setAttribute('aria-expanded', String(open));
+      $('btn-settings').setAttribute('aria-expanded', String(open));
+      if (!open) { pendingRover = null; return; }
+      setSheet(false);
+      setMapsPanel(false);
+      setLogs(false);
+      $('help').hidden = true;
+      renderSystem();
+      $('in-host').value = host;
+      $('in-port').value = port;
+      $('addr-now').textContent = DEMO ? 'demo data' : `${host}:${port}`;
+      $('btn-addr').textContent = DEMO ? 'leave demo' : 'change';
+      $('form-conn').hidden = !(focusAddress && !DEMO);
+      refreshJoyStatus();
+      if (focusAddress && !DEMO) $('in-host').focus();
+    }
+
+    // joy_node and the camera are launch options, so the page can only report them (through rosapi)
+    function refreshJoyStatus() {
+      const els = [$('kv-joy'), $('kv-camera'), $('kv-radar')];
+      const show = (el, text, on) => { el.textContent = text; el.dataset.on = on ? '1' : '0'; };
+      if (!S.ros || !S.connected || typeof S.ros.getNodes !== 'function') { els.forEach((el) => show(el, 'unknown', false)); return; }
+      els.forEach((el) => show(el, 'checking…', false));
+      S.ros.getNodes(
+        (nodes) => {
+          const has = (name) => (nodes || []).some((n) => n.endsWith(name));
+          show(els[0], has('/joy_node') ? 'on' : 'off', has('/joy_node'));
+          // the C922 + YOLO node, or the RealSense driver
+          const c922 = has('/mavsentry_camera_detector'), rs = has('/camera/camera');
+          show(els[1], c922 ? 'C922 + YOLO' : rs ? 'RealSense' : 'off', c922 || rs);
+          show(els[2], has('/radar_node') ? 'on' : 'off', has('/radar_node'));
+        },
+        () => els.forEach((el) => show(el, 'unknown', false)));
+    }
+
+    // the address form, for the current rover or for the one just picked in settings → computer
+    function showAddressForm() {
+      if ($('settings').hidden) setSettings(true, true);
+      const a = pendingRover ? addrOf(pendingRover) : { host, port };
+      $('form-conn').hidden = false;
+      $('in-host').value = a.host;
+      $('in-port').value = a.port;
+      $('in-host').placeholder = pendingRover ? `the ${ROVERS[pendingRover].label}'s address` : '';
+      renderRover();
+      $('in-host').focus();
+    }
+
+    function goDemo(on) {
+      const q = new URLSearchParams(location.search);
+      if (on) q.set('demo', ''); else q.delete('demo');
+      location.search = queryString(q);
+    }
+
+    function updateNotice() {
+      let n = null;
+      const st = sysState();
+      if (S.libError) {
+        n = { title: "couldn't load roslib.min.js", body: '', acts: ['demo'] };
+      } else if (st === 'stopped' || st === 'crashed') {
+        n = st === 'crashed'
+          ? { title: 'the rover stopped with an error', body: '', code: S.logTail.slice(-6).join('\n'), acts: ['start', 'logs'] }
+          : { title: 'the rover is off', body: '', acts: ['start'] };
+      } else if (st === 'stopping') {
+        n = { title: 'stopping…', body: '', acts: [] };
+      } else if (st === 'starting') {
+        const secs = Math.round(S.sys.now - S.sys.stack.since);
+        n = { title: `starting… ${secs} s`, body: '', acts: ['logs'] };
+      } else if (!host) {
+        n = { title: `where is the ${devLabel()}?`, body: "enter its address once; this browser remembers it.", acts: ['address', 'demo'] };
+      } else if (!S.everConnected && S.connState === 'unreachable') {
+        n = { title: "can't reach the rover", body: `nothing at ${host}:${port}. on the rover, run:`, code: 'ros2 launch rosbridge_server rosbridge_websocket_launch.xml', acts: ['retry', 'address', 'demo'] };
+      } else if (!S.everConnected) {
+        n = { title: 'connecting…', body: '', acts: [] };
+      } else if (S.connected && !S.maps.slam) {
+        n = { title: 'waiting for the map…', body: '', acts: [] };
+      }
+      const el = $('notice');
+      el.hidden = !n;
+      if (!n) return;
+      $('notice-title').textContent = n.title;
+      $('notice-body').textContent = n.body;
+      $('notice-body').hidden = !n.body;
+      $('notice-code').hidden = !n.code;
+      $('notice-code').textContent = n.code || '';
+      el.querySelectorAll('[data-act]').forEach((b) => { b.hidden = !n.acts.includes(b.dataset.act); });
+      $('notice-actions').hidden = !n.acts.length;
+    }
+
+    function updateUI() {
+      const b = document.body.classList;
+      b.toggle('manual', S.manual);
+      b.toggle('auto', !S.manual);
+      b.toggle('goal-mode', S.goalMode || S.locateMode);
+      b.toggle('stale', S.stale || (S.everConnected && !S.connected));
+
+      const conn = $('conn');
+      const off = stackDown() && !S.connected;
+      conn.dataset.state = off ? 'off' : DEMO && S.connected ? 'demo' : S.connState;
+      $('conn-label').textContent = off ? 'rover off' : DEMO && S.connected ? 'demo data' : {
+        connecting: 'connecting', connected: 'connected', unreachable: 'unreachable', reconnecting: 'reconnecting',
+      }[S.connState];
+
+      const stale = $('chip-stale');
+      stale.hidden = !S.stale; // a lost link already shows in the connection pill
+      const temp = S.stats && S.stats.temp;
+      const tc = $('chip-temp');
+      tc.hidden = !(temp >= 65);
+      if (temp >= 65) { tc.textContent = `soc ${temp.toFixed(0)}°C`; tc.className = `glass pill chip ${temp >= 75 ? 'chip-danger' : 'chip-warn'}`; }
+
+      $('chip-stopped').hidden = !S.latched;
+
+      const sf = S.safety;
+      const bl = $('chip-blocked');
+      bl.hidden = !(S.connected && sf && (sf.blocked || sf.slowed || sf.stalled || !sf.chain_ok) && !S.latched);
+      if (!bl.hidden) {
+        // which sensor: the LiDAR zones are known; held with none of them tripped = camera / ultrasonic
+        const other = S.auto && S.auto.held_by_other_sensor && performance.now() - S.autoAt < 3000;
+        bl.textContent = sf.blocked ? (other ? 'stopped: not the LiDAR' : 'obstacle: stopped')
+          : sf.slowed ? 'obstacle: slowing' : 'safety check not passing commands';
+        // manual: say which way is still open, so the driver knows how to get out
+        const names = { fwd: 'forward', back: 'back', pivot_left: 'turn left', pivot_right: 'turn right' };
+        if (sf.blocked && !other && S.manual && S.auto && S.auto.refused && performance.now() - S.autoAt < 3000) {
+          const open = Object.keys(names).filter((k) => !S.auto.refused.includes(k)).map((k) => names[k]);
+          bl.textContent = open.length ? `obstacle · free: ${open.join(', ')}` : 'obstacle: boxed in';
+        }
+        // collision_monitor has no LiDAR data at all: that is not an obstacle, say what it is
+        if (sf.polygon === 'invalid source') bl.textContent = 'no LiDAR data: stopped';
+        // pushing without moving: the master node rests the motors (protects the battery cut-out)
+        if (sf.stalled) { bl.textContent = 'motors stalled: resting'; bl.title = `${sf.stalls} stall(s) this run`; }
+        if (!sf.stalled) bl.title = sf.polygon ? `zone ${sf.polygon}` : '';
+        bl.className = `glass pill chip ${sf.blocked || sf.stalled || !sf.chain_ok ? 'chip-danger' : 'chip-warn'}`;
+      }
+      $('chip-nav').hidden = !(S.navFailAt && performance.now() - S.navFailAt < 8000);
+      const bat = $('chip-battery');
+      bat.hidden = !(S.battery && performance.now() - S.batteryAt < 10000);
+      if (!bat.hidden) {
+        const pct = S.battery.pct;
+        const known = Number.isFinite(pct);
+        bat.textContent = `${S.battery.v.toFixed(1)} V${known ? ` · ${Math.round(pct * 100)}%` : ''}`;
+        bat.className = `glass pill chip ${known && pct < 0.15 ? 'chip-danger' : known && pct < 0.3 ? 'chip-warn' : ''}`;
+      }
+      const au = S.auto && performance.now() - S.autoAt < 3000 ? S.auto : null;
+      const ac = $('chip-auto');
+      const autoText = !au ? '' : au.state === 'escaping' ? 'getting clear' : au.state === 'boxed' ? 'boxed in'
+        : au.state === 'retrying' ? 'trying again' : au.state === 'returning' ? 'returning to start'
+        : au.state === 'exploring' && au.pass > 1 ? `auto-map pass ${au.pass}` : '';
+      ac.hidden = !autoText;
+      if (autoText) {
+        ac.textContent = autoText;
+        ac.className = `glass pill chip ${au.state === 'boxed' ? 'chip-danger' : 'chip-accent'}`;
+        const ex = S.experience;
+        ac.title = (au.detail || '') + (ex ? ` · this run: ${ex.run.escapes_worked}/${ex.run.escapes} escapes worked, `
+          + `${ex.run.auto_retries} retries, ${ex.run.interventions} take-overs` : '');
+      }
+      const rs = S.radarStatus;
+      const rc = $('chip-radar');
+      rc.hidden = !(rs && performance.now() - S.radarStatusAt < 5000);
+      if (!rc.hidden) {
+        rc.textContent = !rs.connected ? 'radar: not found' : !rs.still ? 'radar: paused while moving'
+          : `radar: ${rs.count} ${rs.count === 1 ? 'person' : 'people'}`;
+        rc.title = rs.connected ? `${rs.port} · ${rs.hz} Hz${rs.ghosts ? ` · ${rs.ghosts} false dot(s) dropped` : ''}` : (rs.error || '');
+        rc.className = `glass pill chip ${rs.connected ? 'chip-accent' : 'chip-warn'}`;
+      }
+      $('sw-autorot').setAttribute('aria-checked', String(S.view.mode === 'heading'));
+      const stop = $('btn-stop');
+      stop.classList.toggle('resume', S.latched);
+      $('stop-label').textContent = S.latched ? 'resume' : 'stop';
+      $('stop-icon').setAttribute('href', S.latched ? '#i-play' : '#i-stop');
+      stop.title = S.latched ? 'Hold to resume (R)' : 'Stop (space)';
+      stop.setAttribute('aria-label', S.latched ? 'Hold to resume' : 'Stop');
+
+      const ex = $('btn-explore');
+      ex.setAttribute('aria-pressed', String(S.exploring));
+      $('explore-label').textContent = S.exploring ? 'mapping…' : 'auto-map';
+      ex.disabled = !S.connected || (!S.exploring && !canGoal());
+      const goal = $('btn-goal');
+      goal.setAttribute('aria-pressed', String(S.goalMode));
+      goal.disabled = !canGoal();
+      document.querySelectorAll('#seg-mode [data-mode]').forEach((b) => {
+        b.setAttribute('aria-checked', String((b.dataset.mode === 'manual') === S.manual));
+        b.disabled = !S.connected;
+      });
+      $('sw-keys').setAttribute('aria-checked', String(S.keysArmed));
+      $('sw-slow').setAttribute('aria-checked', String(!S.safety || S.safety.slow_zones !== false));
+      $('sw-slow').disabled = !isLive();
+      $('sw-turn').setAttribute('aria-checked', String(!S.safety || S.safety.turn_zones !== false));
+      $('sw-turn').disabled = !isLive();
+      document.querySelectorAll('[data-sticks]').forEach((btn) => btn.setAttribute('aria-checked', String(btn.dataset.sticks === stickStyle)));
+      const compass = $('btn-compass');
+      compass.setAttribute('aria-pressed', String(S.view.mode === 'heading'));
+      compass.setAttribute('aria-label', S.view.mode === 'heading' ? 'Heading up. Switch to north up' : 'North up. Switch to heading up');
+      // dimmed only when they can't do anything; in auto, grabbing one takes over
+      sticks.forEach((s) => s.el.classList.toggle('disabled', !(isLive() && !S.latched)));
+      sticks.forEach((s) => s.el.classList.toggle('takeover', isLive() && !S.latched && !S.manual));
+
+      $('btn-layer').setAttribute('aria-pressed', String(S.layer === 'costmap'));
+      renderLights();
+
+      updateNotice();
+      updateRecenter();
+      if (!$('maps').hidden) renderMaps();
+      measureChrome();
+    }
+
+    // stale-data watch
+    setInterval(() => {
+      const age = performance.now() - S.lastMsg;
+      const stale = S.connected && age > STALE_MS;
+      if (stale !== S.stale) {
+        S.stale = stale;
+        if (stale) releaseDriving();
+        updateUI();
+      }
+      const chip = $('chip-stale');
+      if (S.stale) chip.textContent = `no data · ${Math.round(age / 1000)} s`;
+      if (S.camOpen && performance.now() - S.camAt > STALE_MS) {
+        const camOff = sysState() && S.sys.stack.options && S.sys.stack.options.camera === false;
+        $('cam-note').textContent = !S.connected ? 'not connected'
+          : camOff ? 'the camera is off: settings → camera, then restart'
+            : `no camera: start with camera:=c922 (or frames on ${CAMERA_TOPIC})`;
+        $('cam-det').hidden = true;
+        $('cam-note').hidden = false;
+        $('cam-img').removeAttribute('src');
+        S.mjpeg = false; // reattach the stream when the camera comes back
+      }
+    }, 500);
+
+    // ---------- wiring ----------
+
+    // one button: tap to stop; once stopped it reads "resume" and needs a HOLD_MS hold
+    const stopBtn = $('btn-stop');
+    let holdTimer = 0, eatClick = false;
+    const cancelHold = () => { clearTimeout(holdTimer); stopBtn.classList.remove('holding'); };
+    stopBtn.addEventListener('pointerdown', () => {
+      if (!S.latched) { eatClick = false; return; }
+      stopBtn.classList.add('holding');
+      holdTimer = setTimeout(() => {
+        stopBtn.classList.remove('holding');
+        eatClick = true; // the release that ends this hold must not stop again
+        resume();
+        toast('resumed');
+      }, HOLD_MS);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => stopBtn.addEventListener(ev, cancelHold));
+    stopBtn.addEventListener('click', () => {
+      if (eatClick) { eatClick = false; return; }
+      if (S.latched) { toast('hold to resume'); return; }
+      stopAll();
+    });
+    $('btn-explore').addEventListener('click', toggleExplore);
+    $('btn-locate').addEventListener('click', () => setLocateMode(true));
+    $('btn-goal').addEventListener('click', () => setGoalMode(!S.goalMode));
+    document.querySelectorAll('#seg-mode [data-mode]').forEach((b) => b.addEventListener('click', () => {
+      if ((b.dataset.mode === 'manual') !== S.manual) toggleMode();
+    }));
+    $('sw-keys').addEventListener('click', () => armKeys(!S.keysArmed));
+    $('sw-turn').addEventListener('click', () => {
+      if (!S.pub.turn || !isLive()) return;
+      const on = !(!S.safety || S.safety.turn_zones !== false);
+      S.pub.turn.publish(new ROSLIB.Message({ data: on }));
+      toast(on ? 'block turns near obstacles: on' : 'block turns near obstacles: off');
+    });
+    // the rover holds this setting (rover_master_node); the switch shows what it reports back
+    $('sw-slow').addEventListener('click', () => {
+      if (!S.pub.slow || !isLive()) return;
+      const on = !(!S.safety || S.safety.slow_zones !== false);
+      S.pub.slow.publish(new ROSLIB.Message({ data: on }));
+      toast(on ? 'slow down near obstacles: on' : 'slow down near obstacles: off');
+    });
+    $('sw-autorot').addEventListener('click', () => setViewMode(S.view.mode === 'heading' ? 'north' : 'heading'));
+    $('btn-settings').addEventListener('click', () => setSettings($('settings').hidden));
+    $('btn-settings-close').addEventListener('click', () => setSettings(false));
+    $('btn-sys-start').addEventListener('click', startStack);
+    $('btn-sys-restart').addEventListener('click', restartStack);
+    $('btn-sys-stop').addEventListener('click', stopStack);
+    $('sw-joy').addEventListener('click', () => sysAction('/api/config', { use_joy: $('sw-joy').getAttribute('aria-checked') !== 'true' }));
+    $('sw-camera').addEventListener('click', () => sysAction('/api/config', { camera: $('sw-camera').getAttribute('aria-checked') !== 'true' }));
+    document.querySelectorAll('[data-rover]').forEach((btn) => btn.addEventListener('click', () => pickRover(btn.dataset.rover)));
+    $('sw-autostart').addEventListener('click', () => sysAction('/api/config', { autostart: $('sw-autostart').getAttribute('aria-checked') !== 'true' }));
+    $('btn-logs').addEventListener('click', () => setLogs(true));
+    $('btn-logs-close').addEventListener('click', () => setLogs(false));
+    $('btn-logs-copy').addEventListener('click', () => {
+      navigator.clipboard.writeText($('logs-body').textContent).then(() => toast('copied'), () => toast("couldn't copy"));
+    });
+    $('btn-reboot').addEventListener('click', () => power('reboot'));
+    $('btn-shutdown').addEventListener('click', () => power('shutdown'));
+    document.querySelectorAll('[data-sticks]').forEach((btn) => btn.addEventListener('click', () => setStickStyle(btn.dataset.sticks)));
+    $('btn-compass').addEventListener('click', () => setViewMode(S.view.mode === 'heading' ? 'north' : 'heading'));
+    $('btn-recenter').addEventListener('click', recenter);
+    $('btn-stats').addEventListener('click', () => setSheet(!S.sheet));
+    $('btn-sheet-close').addEventListener('click', () => setSheet(false));
+    $('btn-maps').addEventListener('click', () => setMapsPanel($('maps').hidden));
+    $('btn-maps-close').addEventListener('click', () => setMapsPanel(false));
+    $('form-save').addEventListener('submit', (e) => { e.preventDefault(); saveMap($('in-map-name').value.trim()); });
+    $('btn-download').addEventListener('click', () => downloadMap($('in-map-name').value.trim() || defaultMapName()));
+    const toggleLayer = () => { setLayer(S.layer === 'slam' ? 'costmap' : 'slam'); toast(S.layer === 'slam' ? 'map' : 'costmap'); };
+    $('btn-layer').addEventListener('click', toggleLayer);
+    $('btn-cam').addEventListener('click', () => setCamera(!S.camOpen));
+    $('btn-lights').addEventListener('click', cycleLights);
+    document.querySelectorAll('[data-lights]').forEach((btn) => btn.addEventListener('click', () => setLights(btn.dataset.lights)));
+    $('btn-cam-close').addEventListener('click', () => setCamera(false));
+    document.querySelectorAll('.tabs [data-tab]').forEach((btn) => btn.addEventListener('click', () => {
+      S.tab = btn.dataset.tab;
+      document.querySelectorAll('.tabs [data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === btn)));
+      renderProcs();
+    }));
+    $('conn').addEventListener('click', () => setSettings($('settings').hidden, true));
+    $('form-conn').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (pendingRover) {
+        const h = $('in-host').value.trim();
+        if (!h) { $('in-host').focus(); return; }
+        goRover(pendingRover, h, $('in-port').value.trim() || '9090');
+        return;
+      }
+      host = $('in-host').value.trim() || host;
+      port = $('in-port').value.trim() || '9090';
+      saveAddr(rover, host, port);
+      setSettings(false);
+      if (DEMO) { goDemo(false); return; }
+      S.everConnected = false;
+      S.retry = 0;
+      connect();
+    });
+    $('btn-demo').addEventListener('click', () => goDemo(!DEMO));
+    $('btn-addr').addEventListener('click', () => {
+      if (DEMO) { goDemo(false); return; }
+      const f = $('form-conn');
+      f.hidden = !f.hidden;
+      if (!f.hidden) $('in-host').focus();
+    });
+    $('notice-actions').addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]');
+      if (!act) return;
+      if (act.dataset.act === 'retry') { S.retry = 0; connect(); }
+      if (act.dataset.act === 'start') startStack();
+      if (act.dataset.act === 'settings') setSettings(true);
+      if (act.dataset.act === 'logs') setLogs(true);
+      if (act.dataset.act === 'address') showAddressForm();
+      if (act.dataset.act === 'demo') goDemo(true);
+    });
+
+    const full = $('btn-full');
+    if (!document.fullscreenEnabled) full.hidden = true;
+    full.addEventListener('click', toggleFullscreen);
+    function toggleFullscreen() {
+      if (!document.fullscreenEnabled) return;
+      if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+    }
+    document.addEventListener('fullscreenchange', () => {
+      $('full-icon').setAttribute('href', document.fullscreenElement ? '#i-shrink' : '#i-expand');
+      full.setAttribute('aria-label', document.fullscreenElement ? 'Exit full screen' : 'Full screen');
+    });
+
+
+    const DRIVE_KEYS = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' };
+    addEventListener('keydown', (e) => {
+      if (e.target.closest && e.target.closest('input, textarea')) {
+        if (e.key === 'Escape') { setSettings(false); setMapsPanel(false); setLogs(false); }
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      S.keySlow = e.shiftKey;
+      if (k === ' ') { e.preventDefault(); stopAll(); return; }
+      if (S.keysArmed && DRIVE_KEYS[k]) { e.preventDefault(); S.keys.add(DRIVE_KEYS[k]); return; }
+      if (e.target.closest && e.target.closest('button') && (k === 'enter')) return;
+      switch (k) {
+        case 'escape':
+          if (S.goalMode) setGoalMode(false);
+          else if (S.locateMode) setLocateMode(false);
+          else if (!$('help').hidden) $('help').hidden = true;
+          else if (!$('logs').hidden) setLogs(false);
+          else if (!$('settings').hidden) setSettings(false);
+          else if (!$('maps').hidden) setMapsPanel(false);
+          else if (S.sheet) setSheet(false);
+          break;
+        case 'e': toggleExplore(); break;
+        case 'g': setGoalMode(!S.goalMode); break;
+        case 'm': toggleMode(); break;
+        case 'l': toggleLayer(); break;
+        case 'c': setCamera(!S.camOpen); break;
+        case 'h': cycleLights(); break;
+        case 'i': setSheet(!S.sheet); break;
+        case 'p': setMapsPanel($('maps').hidden); break;
+        case 'f': toggleFullscreen(); break;
+        case 'k': armKeys(!S.keysArmed); break;
+        case 'r': if (S.latched) { resume(); toast('resumed'); } break;
+        case ',': setSettings($('settings').hidden); break;
+        case 'n': setViewMode(S.view.mode === 'heading' ? 'north' : 'heading'); break;
+        case '1': recenter(); break;
+        case '+': case '=': zoomCenter(1.4); break;
+        case '-': case '_': zoomCenter(1 / 1.4); break;
+        case '?': $('help').hidden = !$('help').hidden; break;
+        default: return;
+      }
+      e.preventDefault();
+    });
+    addEventListener('keyup', (e) => { S.keySlow = e.shiftKey; const d = DRIVE_KEYS[e.key.toLowerCase()]; if (d) S.keys.delete(d); });
+
+    // never keep driving from a tab you can't see
+    addEventListener('blur', () => { releaseDriving(); updateUI(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseDriving(); updateUI(); } });
+
+    // ---------- start ----------
+
+    setCamera(S.camOpen);
+    resize();
+    updateUI();
+    poke();
+    (async () => {
+      try {
+        if (DEMO) await loadScript('demo-ros.js');
+        else {
+          // the bundled copy works on a rover hotspot with no internet
+          try { await loadScript('roslib.min.js'); } catch (_) { await loadScript(ROSLIB_CDN); }
+        }
+      } catch (_) {
+        S.libError = true;
+        updateUI();
+        return;
+      }
+      S.libReady = true;
+      pollSystem(); // connects once it knows the stack is (meant to be) up
+    })();
+  })();
+  </script>
+</body>
+</html>

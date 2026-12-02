@@ -1,0 +1,72 @@
+<!--
+  The rover's navigation tree when rover_autonomy_node is running (autoheal:=true, the default).
+  Based on Nav2's navigate_w_recovery_and_replanning_only_if_path_becomes_invalid.xml (Jazzy).
+  The older tree, navigate_backup_first.xml, is used with autoheal:=false.
+
+  ROUTE: plan once and keep that route.
+    - Route still clear (checked twice a second) -> keep it.
+    - Something is now on the route -> DON'T jump to another route at once. Wipe the costmap's
+      remembered obstacles, wait 1.5 s for it to fill in again from what the LiDAR sees right now,
+      and plan again. A person walking through, or a few noisy LiDAR points, are gone by then and
+      the rover keeps its short route. A real blocker is still there, and the planner goes round it.
+      (Before: the first noisy point re-planned, sometimes to a route round the whole room.)
+    - New goal -> plan at once.
+    The rover keeps following the old route during that 1.5 s; collision_monitor stops it short of
+    anything real.
+
+  WHEN IT CAN'T CARRY ON (no route, or the path follower made no progress for 3 s):
+    one recovery step, "Escape": rover_autonomy_node looks at the LiDAR and drives the rover clear
+    (reverse, reverse swinging the nose away from the obstacle, turn, or curve off a wall), then
+    the costmaps are wiped and it tries to drive on. Up to 8 times per goal.
+    The step is wrapped in ForceSuccess: in Nav2 a FAILED recovery step ends the whole goal at once,
+    and that is how one BackUp with a chair behind the rover used to end a trip.
+    The inner retry around FollowPath is gone: it only repeated the same 3 s wait before any recovery.
+
+  After 8 failed rounds Nav2 gives the goal up; rover_autonomy_node then checks with the planner
+  whether a route exists at all and, if so, sends the goal again.
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="8" name="NavigateRecovery">
+      <PipelineSequence name="NavigateKeepingTheRoute">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="2.0" name="CheckTheRouteTwiceASecond">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <Fallback name="KeepTheRouteWhileItWorks">
+              <ReactiveSequence name="RouteStillGood">
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <Sequence name="RouteBlockedLookAgainFirst">
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <ClearEntireCostmap name="ForgetOldObstacles" service_name="global_costmap/clear_entirely_global_costmap"/>
+                <Wait wait_duration="1.5"/>
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+              </Sequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            </Fallback>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+        <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <ForceSuccess>
+          <Sequence name="EscapeAndLookAgain">
+            <!-- the Spin node, pointed at rover_autonomy_node's "escape" action (same message type).
+                 spin_dist is ignored; time_allowance is the longest one escape may take. -->
+            <Spin name="Escape" spin_dist="1.57" time_allowance="10" server_name="escape" error_code_id="{spin_error_code}"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </Sequence>
+        </ForceSuccess>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

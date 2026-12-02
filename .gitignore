@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ROS 2 generated files
+build/
+install/
+log/
+
+# ROS bags / recorded data
+*.bag
+*.db3
+*.mcap
+
+# Maps and large generated data
+*.pgm
+*.pbstream
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Secrets / environment
+.env
+*.key
+*.pem
+
+# SSH
+.ssh/
+
+# Temporary files
+*.tmp
+*.bak
+
+# ROS 2
+**/build/
+**/install/
+**/log/
+
+# Python environments
+**/venv/
+**/.venv/
+**/yolo-env/
+**/__pycache__/
+**/*.pyc
+
+# ROS runtime data
+**/.ros/
+
+# Local files
+*.swp
+*.tmp

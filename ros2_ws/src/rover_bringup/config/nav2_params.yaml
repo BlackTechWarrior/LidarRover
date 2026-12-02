@@ -1,0 +1,720 @@
+amcl:
+  ros__parameters:
+    alpha1: 0.2
+    alpha2: 0.2
+    alpha3: 0.2
+    alpha4: 0.2
+    alpha5: 0.2
+    base_frame_id: "base_link"
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+    do_beamskip: false
+    global_frame_id: "map"
+    lambda_short: 0.1
+    laser_likelihood_max_dist: 2.0
+    laser_max_range: 100.0
+    laser_min_range: -1.0
+    laser_model_type: "likelihood_field"
+    max_beams: 60
+    max_particles: 2000
+    min_particles: 500
+    odom_frame_id: "odom"
+    pf_err: 0.05
+    pf_z: 0.99
+    recovery_alpha_fast: 0.0
+    recovery_alpha_slow: 0.0
+    resample_interval: 1
+    robot_model_type: "nav2_amcl::DifferentialMotionModel"
+    save_pose_rate: 0.5
+    sigma_hit: 0.2
+    tf_broadcast: true
+    transform_tolerance: 1.0
+    update_min_a: 0.2
+    update_min_d: 0.25
+    z_hit: 0.5
+    z_max: 0.05
+    z_rand: 0.5
+    z_short: 0.05
+    scan_topic: scan
+
+bt_navigator:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: base_link
+    odom_topic: /odom
+    bt_loop_duration: 10
+    # ms to wait for a Nav2 server to accept a request. 20 was too short for this loaded Pi: on
+    # 11/11 three goals died at once with "Timed out while waiting for action server to
+    # acknowledge goal request" before the rover moved.
+    default_server_timeout: 300
+    wait_for_service_timeout: 3000
+    action_server_result_timeout: 900.0
+    navigators: ["navigate_to_pose", "navigate_through_poses"]
+    navigate_to_pose:
+      plugin: "nav2_bt_navigator::NavigateToPoseNavigator"
+    navigate_through_poses:
+      plugin: "nav2_bt_navigator::NavigateThroughPosesNavigator"
+    # Goals: our tree with BACK UP as the first recovery (config/navigate_backup_first.xml).
+    # The launch file fills in the installed path.
+    default_nav_to_pose_bt_xml: "navigate_backup_first.xml"
+    # 'default_nav_through_poses_bt_xml' uses the default:
+    # nav2_bt_navigator/navigate_to_pose_w_replanning_and_recovery.xml
+    # nav2_bt_navigator/navigate_through_poses_w_replanning_and_recovery.xml
+    # They can be set here or via a RewrittenYaml remap from a parent launch file to Nav2.
+
+    # plugin_lib_names is used to add custom BT plugins to the executor (vector of strings).
+    # Built-in plugins are added automatically
+    # plugin_lib_names: []
+
+    error_code_names:
+      - compute_path_error_code
+      - follow_path_error_code
+
+controller_server:
+  ros__parameters:
+    controller_frequency: 10.0
+    costmap_update_timeout: 0.30
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.5
+    min_theta_velocity_threshold: 0.001
+    # seconds the path follower may fail in a row before the goal step is aborted and a recovery
+    # (back up, turn away) starts. 0.3 = one hiccup on a busy Pi threw it into a recovery.
+    failure_tolerance: 1.0
+    progress_checker_plugins: ["progress_checker"]
+    goal_checker_plugins: ["general_goal_checker"] # "precise_goal_checker"
+    controller_plugins: ["FollowPath"]
+    use_realtime_priority: false
+
+    # Progress checker parameters
+    progress_checker:
+      # Pose checker: turning on the spot to face a new path counts as progress too (the simple one
+      # only counts distance, so a slow pivot onto a re-route looked like being stuck)
+      plugin: "nav2_controller::PoseProgressChecker"
+      required_movement_radius: 0.10
+      required_movement_angle: 0.35   # ~20 degrees
+      movement_time_allowance: 3.0    # s held up (e.g. by the safety check) before the escape starts; was 8, then 4
+    # Goal checker parameters
+    #precise_goal_checker:
+    #  plugin: "nav2_controller::SimpleGoalChecker"
+    #  xy_goal_tolerance: 0.25
+    #  yaw_goal_tolerance: 0.25
+    #  stateful: True
+    general_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.25
+      yaw_goal_tolerance: 6.3     # any heading: arriving is enough. Lining up at the goal made the rover shuffle (11/12); was 0.40
+    FollowPath:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      desired_linear_vel: 0.40
+      # How far ahead on the route it aims. It steers straight at that point, so on a bend it cuts
+      # the corner by roughly this much: at 1.0 m it cut corners into the wall or fridge the route
+      # went around, and the stop strip then held it there (11/11). 0.6 follows the route closely.
+      lookahead_dist: 0.6
+      min_lookahead_dist: 0.6
+      max_lookahead_dist: 1.4
+      lookahead_time: 2.0
+      rotate_to_heading_angular_vel: 1.3      # was 1.2; rover_master_node's pivot_min_speed is the floor
+      transform_tolerance: 0.2
+      use_velocity_scaled_lookahead_dist: false
+      min_approach_linear_velocity: 0.20      # Prevents deadband crawl stall
+      approach_velocity_scaling_dist: 0.6
+      # Off since 11/11. The follower's own check ("collision ahead!") looked 1 s down the path on
+      # the costmap and, on any hit, ABORTED within 0.3 s: stop, back up, turn. That is what made
+      # the rover give up metres before things and shuffle about. Obstacles are still handled twice:
+      # collision_monitor on the live LiDAR slows it down and stops it short (same as manual), and a
+      # route that gets blocked is planned again (IsPathValid in navigate_backup_first.xml).
+      use_collision_detection: false
+      max_allowed_time_to_collision_up_to_carrot: 1.0
+      use_regulated_linear_velocity_scaling: true
+      use_cost_regulated_linear_velocity_scaling: false
+      regulated_linear_scaling_min_radius: 0.9
+      regulated_linear_scaling_min_speed: 0.25
+      use_rotate_to_heading: true             # Forces rover to pivot in place first
+      rotate_to_heading_min_angle: 0.52       # ~30 degrees: forces in-place pivot
+      # The follower's first pivot command is this x 0.1 s (0.32 rad/s), then it builds on the
+      # measured speed. Don't go low: rover_master_node drops commands under 0.05 rad/s.
+      max_angular_accel: 3.2
+      allow_reversing: false
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      global_frame: odom
+      robot_base_frame: base_link
+      rolling_window: true
+      width: 4
+      height: 4
+      resolution: 0.05
+      #robot_radius: 0.22
+      # real chassis incl. wheels: 26 in long x 23 in wide (0.66 x 0.584 m), LiDAR at the centre
+      footprint: "[[0.33, 0.292], [0.33, -0.292], [-0.33, -0.292], [-0.33, 0.292]]"
+      footprint_padding: 0.05   # 5 cm margin (was 3; 8 closed off too many gaps and the rover's own spot)
+      plugins: ["voxel_layer", "bump_layer", "inflation_layer"]
+      # Things the rover drove into that the LiDAR can't see (chair feet, rails under its beam):
+      # rover_autonomy_node publishes them on /rover/bumps, in the map frame. Never cleared by the
+      # LiDAR (its rays pass straight over them); they expire in rover_autonomy_node after 10 min.
+      bump_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: bumps
+        bumps:
+          topic: /rover/bumps
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 500.0     # measured from the map origin for a map-frame cloud
+          obstacle_min_range: 0.0
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 3.0
+        inflation_radius: 0.60   # > the corner radius + padding, so the cost slope starts outside the margin
+      voxel_layer:
+        plugin: "nav2_costmap_2d::VoxelLayer"
+        enabled: True
+        publish_voxel_map: False   # nobody reads it; it cost a full 3-D grid publish every update
+        origin_z: 0.0
+        z_resolution: 0.05
+        z_voxels: 16
+        max_obstacle_height: 2.0
+        mark_threshold: 0
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+      always_send_full_costmap: True
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      update_frequency: 1.0
+      publish_frequency: 1.0
+      global_frame: map
+      robot_base_frame: base_link
+      #robot_radius: 0.22
+      # real chassis incl. wheels: 26 in long x 23 in wide (0.66 x 0.584 m), LiDAR at the centre
+      footprint: "[[0.33, 0.292], [0.33, -0.292], [-0.33, -0.292], [-0.33, 0.292]]"
+      footprint_padding: 0.05   # 5 cm margin (was 3; 8 closed off too many gaps and the rover's own spot)
+      resolution: 0.05
+      track_unknown_space: true
+      plugins: ["static_layer", "obstacle_layer", "bump_layer", "inflation_layer"]
+      # Things the rover drove into that the LiDAR can't see (chair feet, rails under its beam):
+      # rover_autonomy_node publishes them on /rover/bumps, in the map frame. Never cleared by the
+      # LiDAR (its rays pass straight over them); they expire in rover_autonomy_node after 10 min.
+      bump_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: bumps
+        bumps:
+          topic: /rover/bumps
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 500.0     # measured from the map origin for a map-frame cloud
+          obstacle_min_range: 0.0
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        # The planner (NavFn) is Dijkstra on cost = distance + a penalty near obstacles. A wide, slowly
+        # decaying penalty (0.7 m, 3.0) made it pick long detours; this keeps clear but prefers short routes.
+        cost_scaling_factor: 4.5
+        inflation_radius: 0.55
+      always_send_full_costmap: True
+
+# The yaml_filename does not need to be specified since it going to be set by defaults in launch.
+# If you'd rather set it in the yaml, remove the default "map" value in the tb3_simulation_launch.py
+# file & provide full path to map below. If CLI map configuration or launch default is provided, that will be used.
+# map_server:
+#   ros__parameters:
+#     yaml_filename: ""
+
+map_saver:
+  ros__parameters:
+    save_map_timeout: 5.0
+    free_thresh_default: 0.25
+    occupied_thresh_default: 0.65
+    map_subscribe_transient_local: True
+
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 20.0
+    # GridBased: goals clicked by a person. It may cross floor the rover hasn't seen yet: sending
+    #   it somewhere unmapped is how a person explores with click-to-go.
+    # MappedOnly: auto-map's own targets. Seen floor only. With unknown allowed, auto-map laid
+    #   routes out through a gap between chair legs and round the OUTSIDE of the room's walls to
+    #   an edge the LiDAR had glimpsed there (11/12 18:05).
+    planner_plugins: ["GridBased", "MappedOnly"]
+    costmap_update_timeout: 1.0
+    MappedOnly:
+      plugin: "nav2_navfn_planner::NavfnPlanner"
+      tolerance: 0.5
+      use_astar: false
+      allow_unknown: false
+      use_final_approach_orientation: true
+    GridBased:
+      plugin: "nav2_navfn_planner::NavfnPlanner"
+      tolerance: 0.5
+      use_astar: false
+      allow_unknown: true
+      # end every path facing the way the rover drove in, so it never turns on the spot at a goal
+      # (explore_lite sends all its frontier goals facing 0 degrees)
+      use_final_approach_orientation: true
+
+smoother_server:
+  ros__parameters:
+    smoother_plugins: ["simple_smoother"]
+    simple_smoother:
+      plugin: "nav2_smoother::SimpleSmoother"
+      tolerance: 1.0e-10
+      max_its: 1000
+      do_refinement: True
+
+behavior_server:
+  ros__parameters:
+    local_costmap_topic: local_costmap/costmap_raw
+    global_costmap_topic: global_costmap/costmap_raw
+    local_footprint_topic: local_costmap/published_footprint
+    global_footprint_topic: global_costmap/published_footprint
+    cycle_frequency: 10.0
+    # 0 = BackUp and Spin don't pre-check the costmap; collision_monitor (live LiDAR, same check as
+    # manual) is the only judge. With 2.0 the rover refused to back away when an obstacle sat on its
+    # padded outline, so auto could end up as stuck as manual was (11/11). Jazzy reads this name at
+    # the behavior_server level only; per-plugin "spin.simulate_ahead_time" is ignored.
+    simulate_ahead_time: 0.0
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "assisted_teleop", "wait"]
+
+    spin:
+      plugin: "nav2_behaviors::Spin"
+      max_rotational_vel: 1.2           # Match the 1.5 rad/s that passed your 360° test
+      min_rotational_vel: 0.9           # Keeps the motors above the scrub friction threshold
+      rotational_acc_lim: 3.2
+      time_allowance: 15.0              # Prevents early timeout while rotating
+    backup:
+      plugin: "nav2_behaviors::BackUp"
+      target_accel: 2.5
+      target_speed: 0.25                # Gives backup recovery enough speed to roll backward
+      time_allowance: 10.0
+    drive_on_heading:
+      plugin: "nav2_behaviors::DriveOnHeading"
+    wait:
+      plugin: "nav2_behaviors::Wait"
+    assisted_teleop:
+      plugin: "nav2_behaviors::AssistedTeleop"
+    local_frame: odom
+    global_frame: map
+    robot_base_frame: base_link
+    transform_tolerance: 0.1
+
+waypoint_follower:
+  ros__parameters:
+    loop_rate: 20
+    stop_on_failure: false
+    action_server_result_timeout: 900.0
+    waypoint_task_executor_plugin: "wait_at_waypoint"
+    wait_at_waypoint:
+      plugin: "nav2_waypoint_follower::WaitAtWaypoint"
+      enabled: True
+      waypoint_pause_duration: 200
+
+route_server:
+  ros__parameters:
+    # The graph_filepath does not need to be specified since it going to be set by defaults in launch.
+    # If you'd rather set it in the yaml, remove the default "graph" value in the launch file(s).
+    # file & provide full path to map below. If graph config or launch default is provided, it is used
+    # graph_filepath: $(find-pkg-share nav2_route)/graphs/aws_graph.geojson
+    boundary_radius_to_achieve_node: 1.0
+    radius_to_achieve_node: 2.0
+    smooth_corners: true
+    operations: ["AdjustSpeedLimit", "ReroutingService", "CollisionMonitor"]
+    ReroutingService:
+      plugin: "nav2_route::ReroutingService"
+    AdjustSpeedLimit:
+      plugin: "nav2_route::AdjustSpeedLimit"
+    CollisionMonitor:
+      plugin: "nav2_route::CollisionMonitor"
+      max_collision_dist: 3.0
+    edge_cost_functions: ["DistanceScorer", "CostmapScorer"]
+    DistanceScorer:
+      plugin: "nav2_route::DistanceScorer"
+    CostmapScorer:
+      plugin: "nav2_route::CostmapScorer"
+
+velocity_smoother:
+  ros__parameters:
+    smoothing_frequency: 20.0
+    cmd_vel_in_topic: "cmd_vel_raw"
+    cmd_vel_out_topic: "cmd_vel_smoothed"
+    stamp_smoothed_velocity_with_smoothing_time: False
+    scale_velocities: False
+    feedback: "OPEN_LOOP"
+    max_velocity: [0.5, 0.0, 2.0]
+    min_velocity: [-0.5, 0.0, -2.0]
+    max_accel: [2.5, 0.0, 2.0]     # turning ramps up over ~0.5 s (was 3.2: abrupt)
+    max_decel: [-2.5, 0.0, -3.2]
+    odom_topic: "odom"
+    odom_duration: 0.1
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0
+
+collision_monitor:
+  ros__parameters:
+    base_frame_id: "base_link"
+    odom_frame_id: "odom"
+    # Moved after twist_mux so it guards every drive source (PS5, web GUI and Nav2), not just Nav2.
+    # rover_master_node sends only cmd_vel_safe to the motors.
+    cmd_vel_in_topic: "cmd_vel_mux"
+    cmd_vel_out_topic: "cmd_vel_safe"
+    enable_stamped_cmd_vel: false
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.5
+    source_timeout: 1.0
+    # False since 11/11. True = shift each scan by how far the rover moved since it was taken,
+    # which needs the wheel-odometry position at that exact instant. When rover_master_node ran
+    # late on the busy Pi, that lookup failed ("extrapolation into the future") and
+    # collision_monitor STOPPED the rover ("invalid source") for a moment, again and again, with
+    # nothing in the way. The shift it corrected is ~4 cm at full speed; the stop strip is 21 cm.
+    base_shift_correction: False
+    stop_pub_timeout: 2.0
+    # Polygons represent zone around the robot for "stop", "slowdown" and "limit" action types,
+    # and robot footprint for "approach" action type.
+    # StopZone: a strip just past the bumper, only on the side the rover is driving towards, so it
+    # stops ~17 cm short but can always back away. FootprintApproach slows it down before that.
+    # Turn*: turning on the spot swings the corners out to 0.44 m from the centre, 15 cm past the
+    # sides. Each Turn zone is the part of that swing next to one edge; it is only checked for the
+    # turn direction that moves a corner INTO it, so turning the other way (away) stays allowed.
+    polygons: ["StopZone", "SlowZone", "SlowZoneNear", "FootprintApproach", "TurnLeftSide", "TurnRightSide", "TurnFront", "TurnRear"]
+    StopZone:
+      type: "velocity_polygon"
+      action_type: "stop"
+      holonomic: false
+      # 3, not more: a thin chair/table leg only gives the LiDAR 3-5 points at half a metre
+      min_points: 3
+      visualize: True
+      polygon_pub_topic: "stop_zone"
+      enabled: True
+      velocity_polygons: ["forward_fast", "forward", "backward", "turning"]
+      # Asked for 0.30 m/s or more: the strip is 10 cm deeper (32 cm). The speed that picks the
+      # strip is the one ASKED for, before the slow zones cut it, so holding full speed at
+      # something stops earlier; a slow approach still gets to 21 cm.
+      forward_fast:
+        points: "[[0.66, 0.33], [0.66, -0.33], [0.34, -0.33], [0.34, 0.33]]"
+        linear_min: 0.30
+        linear_max: 5.0
+        theta_min: -5.0
+        theta_max: 5.0
+      forward:
+        # wheels + 4 cm each side, 21 cm ahead. The half-width (0.33) must stay UNDER the planner's
+        # clearance (half-width 0.292 + padding 0.05 = 0.342): at 0.38 the planner could lay a route
+        # past something 0.35 m to the side and this strip then refused to drive it, for ever.
+        points: "[[0.55, 0.33], [0.55, -0.33], [0.34, -0.33], [0.34, 0.33]]"
+        linear_min: 0.01
+        linear_max: 0.30
+        theta_min: -5.0
+        theta_max: 5.0
+      backward:
+        points: "[[-0.34, 0.33], [-0.34, -0.33], [-0.55, -0.33], [-0.55, 0.33]]"
+        linear_min: -5.0
+        linear_max: -0.01
+        theta_min: -5.0
+        theta_max: 5.0
+      # turning on the spot or standing still: no stop strip (FootprintApproach still guards the
+      # turn). A 2 cm box at the LiDAR, inside its 15 cm blind spot, so it can never trigger; without
+      # it collision_monitor warns "Velocity is not covered" on every turn.
+      turning:
+        points: "[[0.01, 0.01], [0.01, -0.01], [-0.01, -0.01], [-0.01, 0.01]]"
+        linear_min: -0.01
+        linear_max: 0.01
+        theta_min: -5.0
+        theta_max: 5.0
+    # SlowZone / SlowZoneNear (11/12): anything ahead in the rover's own width caps the speed. The
+    # LiDAR turns 5.4 times a second, so what collision_monitor sees is up to ~0.37 s old; at full
+    # speed that used up the whole stop strip before the motors even got the stop. Only towards
+    # the side it is driving to, so backing away is never slowed. 2 points slow it (3 stop it).
+    # Measured 11/12 15:35 (pi/drive_rec.py): asked 0.40 m/s the rover really does ~0.53 (the
+    # motors are open-loop and the pack was full), and it keeps that speed for ~0.5 s after the
+    # command drops. So it has to be told to slow down early: 0.28 from 96 cm before the bumper,
+    # 0.18 from 51 cm. 0.15-0.18 still gets the wheels turning (same recording).
+    SlowZone:
+      type: "velocity_polygon"
+      action_type: "limit"
+      linear_limit: 0.28
+      angular_limit: 2.0      # the turn rate is not what this zone is for
+      holonomic: false
+      min_points: 2
+      visualize: False
+      enabled: True
+      velocity_polygons: ["forward", "backward", "turning"]
+      forward:
+        points: "[[1.30, 0.33], [1.30, -0.33], [0.34, -0.33], [0.34, 0.33]]"
+        linear_min: 0.01
+        linear_max: 5.0
+        theta_min: -5.0
+        theta_max: 5.0
+      backward:
+        points: "[[-0.34, 0.33], [-0.34, -0.33], [-1.30, -0.33], [-1.30, 0.33]]"
+        linear_min: -5.0
+        linear_max: -0.01
+        theta_min: -5.0
+        theta_max: 5.0
+      turning:
+        points: "[[0.01, 0.01], [0.01, -0.01], [-0.01, -0.01], [-0.01, 0.01]]"
+        linear_min: -0.01
+        linear_max: 0.01
+        theta_min: -5.0
+        theta_max: 5.0
+    SlowZoneNear:
+      type: "velocity_polygon"
+      action_type: "limit"
+      linear_limit: 0.18
+      angular_limit: 2.0      # the turn rate is not what this zone is for
+      holonomic: false
+      min_points: 2
+      visualize: False
+      enabled: True
+      velocity_polygons: ["forward", "backward", "turning"]
+      forward:
+        points: "[[0.85, 0.33], [0.85, -0.33], [0.34, -0.33], [0.34, 0.33]]"
+        linear_min: 0.01
+        linear_max: 5.0
+        theta_min: -5.0
+        theta_max: 5.0
+      backward:
+        points: "[[-0.34, 0.33], [-0.34, -0.33], [-0.85, -0.33], [-0.85, 0.33]]"
+        linear_min: -5.0
+        linear_max: -0.01
+        theta_min: -5.0
+        theta_max: 5.0
+      turning:
+        points: "[[0.01, 0.01], [0.01, -0.01], [-0.01, -0.01], [-0.01, 0.01]]"
+        linear_min: -0.01
+        linear_max: 0.01
+        theta_min: -5.0
+        theta_max: 5.0
+    TurnLeftSide:
+      type: "velocity_polygon"
+      action_type: "stop"
+      holonomic: false
+      min_points: 3
+      visualize: False
+      enabled: True
+      velocity_polygons: ["turning_left", "turning_right", "not_turning_on_the_spot"]
+      turning_left:
+        points: "[[0.00, 0.30], [0.33, 0.30], [0.26, 0.39], [0.14, 0.45], [0.00, 0.47]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: 0.05
+        theta_max: 5.0
+      turning_right:
+        points: "[[-0.00, 0.30], [-0.33, 0.30], [-0.26, 0.39], [-0.14, 0.45], [-0.00, 0.47]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: -5.0
+        theta_max: -0.05
+      not_turning_on_the_spot:
+        points: "[[0.01, 0.01], [0.01, -0.01], [-0.01, -0.01], [-0.01, 0.01]]"
+        linear_min: -5.0
+        linear_max: 5.0
+        theta_min: -5.0
+        theta_max: 5.0
+    TurnRightSide:
+      type: "velocity_polygon"
+      action_type: "stop"
+      holonomic: false
+      min_points: 3
+      visualize: False
+      enabled: True
+      velocity_polygons: ["turning_left", "turning_right", "not_turning_on_the_spot"]
+      turning_left:
+        points: "[[-0.00, -0.30], [-0.33, -0.30], [-0.26, -0.39], [-0.14, -0.45], [-0.00, -0.47]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: 0.05
+        theta_max: 5.0
+      turning_right:
+        points: "[[0.00, -0.30], [0.33, -0.30], [0.26, -0.39], [0.14, -0.45], [0.00, -0.47]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: -5.0
+        theta_max: -0.05
+      not_turning_on_the_spot:
+        points: "[[0.01, 0.01], [0.01, -0.01], [-0.01, -0.01], [-0.01, 0.01]]"
+        linear_min: -5.0
+        linear_max: 5.0
+        theta_min: -5.0
+        theta_max: 5.0
+    TurnFront:
+      type: "velocity_polygon"
+      action_type: "stop"
+      holonomic: false
+      min_points: 3
+      visualize: False
+      enabled: True
+      velocity_polygons: ["turning_left", "turning_right", "not_turning_on_the_spot"]
+      turning_left:
+        points: "[[0.34, 0.00], [0.34, -0.29], [0.39, -0.26], [0.45, -0.14], [0.47, 0.00]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: 0.05
+        theta_max: 5.0
+      turning_right:
+        points: "[[0.34, -0.00], [0.34, 0.29], [0.39, 0.26], [0.45, 0.14], [0.47, -0.00]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: -5.0
+        theta_max: -0.05
+      not_turning_on_the_spot:
+        points: "[[0.01, 0.01], [0.01, -0.01], [-0.01, -0.01], [-0.01, 0.01]]"
+        linear_min: -5.0
+        linear_max: 5.0
+        theta_min: -5.0
+        theta_max: 5.0
+    TurnRear:
+      type: "velocity_polygon"
+      action_type: "stop"
+      holonomic: false
+      min_points: 3
+      visualize: False
+      enabled: True
+      velocity_polygons: ["turning_left", "turning_right", "not_turning_on_the_spot"]
+      turning_left:
+        points: "[[-0.34, -0.00], [-0.34, 0.29], [-0.39, 0.26], [-0.45, 0.14], [-0.47, -0.00]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: 0.05
+        theta_max: 5.0
+      turning_right:
+        points: "[[-0.34, 0.00], [-0.34, -0.29], [-0.39, -0.26], [-0.45, -0.14], [-0.47, 0.00]]"
+        linear_min: -0.05
+        linear_max: 0.05
+        theta_min: -5.0
+        theta_max: -0.05
+      not_turning_on_the_spot:
+        points: "[[0.01, 0.01], [0.01, -0.01], [-0.01, -0.01], [-0.01, 0.01]]"
+        linear_min: -5.0
+        linear_max: 5.0
+        theta_min: -5.0
+        theta_max: 5.0
+    FootprintApproach:
+      type: "polygon"
+      action_type: "approach"
+      # 3 cm INSIDE the chassis on purpose: if an obstacle point is ever inside this outline,
+      # collision_monitor treats it as "colliding now" and blocks every direction, reversing too.
+      # Exactly the chassis wasn't enough: with the rover touching something, LiDAR noise put points
+      # on/inside the edge and it couldn't back off (11/11). The margin lives in StopZone (stops ~21 cm
+      # out) and in the costmap padding. This outline limits motion that would sweep the chassis into
+      # something, e.g. turning a corner into a chair leg.
+      points: "[[0.30, 0.262], [0.30, -0.262], [-0.30, -0.262], [-0.30, 0.262]]"   # chassis minus 3 cm
+      time_before_collision: 1.2
+      simulation_time_step: 0.1
+      min_points: 3   # was 6: thin legs were ignored
+      visualize: False
+      enabled: True
+    # full_rover.launch.py adds ultrasonic_left/right here when ultrasonic:=true. A source listed
+    # here that never publishes makes collision_monitor stop the rover, so they're opt-in.
+    observation_sources: ["scan"]
+    scan:
+      type: "scan"
+      topic: "scan"
+      min_height: 0.15
+      max_height: 2.0
+      enabled: True
+
+docking_server:
+  ros__parameters:
+    controller_frequency: 50.0
+    initial_perception_timeout: 5.0
+    wait_charge_timeout: 5.0
+    dock_approach_timeout: 30.0
+    undock_linear_tolerance: 0.05
+    undock_angular_tolerance: 0.1
+    max_retries: 3
+    base_frame: "base_link"
+    fixed_frame: "odom"
+    dock_backwards: false
+    dock_prestaging_tolerance: 0.5
+
+    # Types of docks
+    dock_plugins: ['simple_charging_dock']
+    simple_charging_dock:
+      plugin: 'opennav_docking::SimpleChargingDock'
+      docking_threshold: 0.05
+      staging_x_offset: -0.7
+      use_external_detection_pose: true
+      use_battery_status: false # true
+      use_stall_detection: false # true
+
+      external_detection_timeout: 1.0
+      external_detection_translation_x: -0.18
+      external_detection_translation_y: 0.0
+      external_detection_rotation_roll: -1.57
+      external_detection_rotation_pitch: -1.57
+      external_detection_rotation_yaw: 0.0
+      filter_coef: 0.1
+
+    # Dock instances
+    # The following example illustrates configuring dock instances.
+    # docks: ['home_dock']  # Input your docks here
+    # home_dock:
+    #   type: 'simple_charging_dock'
+    #   frame: map
+    #   pose: [0.0, 0.0, 0.0]
+
+    controller:
+      k_phi: 3.0
+      k_delta: 2.0
+      v_linear_min: 0.15
+      v_linear_max: 0.15
+      use_collision_detection: true
+      costmap_topic: "local_costmap/costmap_raw"
+      footprint_topic: "local_costmap/published_footprint"
+      transform_tolerance: 0.1
+      projection_time: 5.0
+      simulation_step: 0.1
+      dock_collision_threshold: 0.3
+
+loopback_simulator:
+  ros__parameters:
+    base_frame_id: "base_link"
+    odom_frame_id: "odom"
+    map_frame_id: "map"
+    scan_frame_id: "base_scan"  # tb4_loopback_simulator.launch.py remaps to 'rplidar_link'
+    update_duration: 0.02
+    scan_range_min: 0.05
+    scan_range_max: 30.0
+    scan_angle_min: -3.1415
+    scan_angle_max: 3.1415
+    scan_angle_increment: 0.02617
+    scan_use_inf: true

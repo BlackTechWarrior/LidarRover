@@ -1,0 +1,23 @@
+/**:
+  ros__parameters:
+    robot_base_frame: base_link
+    # The SLAM map itself (explore_lite's own default). Until 11/11 this was Nav2's global costmap,
+    # and auto-map stopped after seconds with "No frontiers found": explore_lite only walks over
+    # cells of cost exactly 0, and in the costmap every cell within 0.55 m of anything (each table
+    # and chair leg) has a cost, so it never got from the rover to the unexplored edges.
+    costmap_topic: /map
+    costmap_updates_topic: /map_updates
+    visualize: true
+    # how often it re-picks its target (Hz). 0.33 = every 3 s, so it kept swapping targets
+    # mid-drive. It still picks a new one at once when a target is reached or fails.
+    planner_frequency: 0.1
+    progress_timeout: 25.0        # s without getting closer before a target is given up on
+    # cost of a target = potential_scale x distance - gain_scale x size: higher potential_scale =
+    # prefer the NEAREST unexplored edge instead of crossing the room for a bigger one
+    potential_scale: 5.0
+    orientation_scale: 0.0
+    gain_scale: 1.0
+    transform_tolerance: 0.5
+    # m. Ignore unexplored edges shorter than this: the slivers behind table and chair legs,
+    # which the rover (0.58 m wide) can't drive into anyway
+    min_frontier_size: 0.5
