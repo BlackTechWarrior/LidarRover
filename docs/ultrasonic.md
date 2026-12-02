@@ -30,8 +30,8 @@ HC-SR04 ECHO ──[ 1 kΩ ]──┬── D23 (left) / D25 (right)
 ## Steps
 
 1. Mount low on the front corners, pointing forward and slightly out, clear of the bumper/wheels.
-2. Wire as above (dividers on ECHO!). Pins are suggestions: check the main sketch first.
-3. Main Due sketch: `#include "battery_ultrasonic.h"`, `ultrasonic_setup()`, `ultrasonic_update()`.
+2. Wire as above (dividers on ECHO!). Pins are suggestions: check rover_due.ino first.
+3. In rover_due.ino: `#include "battery_ultrasonic.h"`, `ultrasonic_setup()`, `ultrasonic_update()`.
    It's non-blocking (pin interrupts), fires one sensor at a time 60 ms apart.
 4. Serial monitor: `u 87 143` lines; `-1` means no echo.
 5. On the rover: `~/rover_trial/run.sh ultrasonic:=true`; `ros2 topic echo /ultrasonic/left`.

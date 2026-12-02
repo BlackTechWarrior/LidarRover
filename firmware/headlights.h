@@ -8,7 +8,7 @@
 //   in   l <0|1|2>          OFF / ON / AUTO
 //   out  h <on 0|1> <ldr>   state and raw A0 reading, twice a second
 //
-// Add to the main sketch:
+// Add to rover_due.ino:
 //   #include "headlights.h"
 //   setup():                 headlights_setup();
 //   loop():                  headlights_update();

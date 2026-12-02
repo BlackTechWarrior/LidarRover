@@ -181,4 +181,3 @@ Details in [`docs/safety-chain.md`](docs/safety-chain.md).
 - YOLO runs at a few frames per second on the Pi's CPU alongside SLAM and Nav2. A Jetson would help.
 - Battery voltage sensing and a power dashboard are designed but the hardware wasn't added.
 - The radar gives false readings sometimes, and only detects people through thin doors.
-- The final Due sketch with the LED strip code was flashed from a teammate's laptop. See `firmware/README.md`.

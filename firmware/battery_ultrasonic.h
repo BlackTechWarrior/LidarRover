@@ -6,7 +6,7 @@
 //   out  u <left cm> <right cm>    ultrasonics, ~8 times a second; -1 = no echo (nothing in range)
 //                                  one sensor (US_COUNT 1): u <cm> -1
 //
-// Add to the main sketch:
+// Add to rover_due.ino:
 //   #include "battery_ultrasonic.h"
 //   setup():   battery_setup();  ultrasonic_setup();
 //   loop():    battery_update(); ultrasonic_update();
@@ -14,7 +14,7 @@
 // their timing (pulseIn() would stall loop() for up to 25 ms per sensor).
 //
 // Pins below are suggestions on the Due's free double row (22-53) and A1. Change them if the
-// main sketch already uses them.
+// rover_due.ino already uses them.
 #pragma once
 #include <Arduino.h>
 

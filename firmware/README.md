@@ -17,9 +17,7 @@ Pi over USB serial at 115200 baud (`/dev/ttyACM0`) using short text lines:
   serial at 9600 baud (front driver address 130, rear 128), encoders on D2/D4 (front-left),
   D3/D5 (front-right), D21/D6 (rear-left), D20/D7 (rear-right), 90 ticks per wheel revolution,
   0.127 m wheel radius, 0.47 m wheel base. It handles the `v` and `e` lines.
-  **Note:** the copy flashed on the rover for Demo Day also drives the LED strips from the `c` line.
-  That version was flashed from a teammate's laptop and is not in this repository. Add the LED
-  strip output (see `docs/wiring_schematic.png`) if you are reflashing from this copy.
+  The LED strips follow the `c` line: red for manual (`c 0`), blue for autonomous (`c 1` / `c 2`).
 - `headlights.h`, `battery_ultrasonic.h`: drop-in headers for headlights, battery voltage sensing and
   two HC-SR04 ultrasonic sensors. The ROS side supports them (`ultrasonic:=two`, battery chip in the
   GUI), but the hardware was **not installed** on the final rover. Instructions are at the top of each file.

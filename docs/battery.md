@@ -29,10 +29,9 @@ Put it on the battery side of the main switch, or it reads 0 when off (that's fi
 ## Steps
 
 1. Build the divider; with a multimeter, check A1 is about 2.7 V (under 3.3 V) with the battery full, BEFORE connecting it to the Due.
-2. In the main Due sketch: `#include "battery_ultrasonic.h"`, `battery_setup()` in setup(),
+2. In rover_due.ino: `#include "battery_ultrasonic.h"`, `battery_setup()` in setup(),
    `battery_update()` in loop(). (Pin A1 is a suggestion; change `BATTERY_PIN` if it's used.)
 3. Arduino serial monitor: `b 12.43` lines twice a second.
 4. Calibrate: battery voltage by multimeter ÷ the `b` value → `BATTERY_CAL`.
 5. On the rover: `ros2 topic echo /rover/battery`, then the GUI chip.
 
-The main sketch isn't in any repo yet: please add it to `firmware/` so changes can be reviewed.
