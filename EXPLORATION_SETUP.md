@@ -24,3 +24,11 @@ map_merge/COLCON_IGNORE
 map_merge/include/map_merge/COLCON_IGNORE
 
 These prevent Colcon from building the corresponding directories.
+
+## Parameters
+
+`rover_master_node.py` starts the explore node itself with
+`ros2_ws/src/rover_bringup/config/explore_params.yaml` and `use_sim_time:=false`.
+The clone's own `explore/config/params.yaml` and `explore.launch.py` are not
+used (that launch file defaults to simulation time), so tune exploration in
+`explore_params.yaml`, not in the clone.

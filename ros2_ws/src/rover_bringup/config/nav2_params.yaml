@@ -219,6 +219,9 @@ planner_server:
       tolerance: 0.5
       use_astar: false
       allow_unknown: true
+      # end every path facing the way the rover drove in, so it never turns on the spot at a goal
+      # (explore_lite sends all its frontier goals facing 0 degrees)
+      use_final_approach_orientation: true
 
 smoother_server:
   ros__parameters:

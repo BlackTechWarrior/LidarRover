@@ -6,7 +6,7 @@ from sensor_msgs.msg import Joy
 from geometry_msgs.msg import Twist, TransformStamped
 from nav_msgs.msg import Odometry
 from tf2_ros import TransformBroadcaster
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 
 import subprocess
 import signal
@@ -16,6 +16,28 @@ import json
 import psutil
 import os
 import time
+import ctypes
+import threading
+from rclpy.executors import ExternalShutdownException
+from ament_index_python.packages import get_package_share_directory
+
+PR_SET_PDEATHSIG = 1
+
+# Headlights: the Arduino owns them (MOSFET on pin 45, LDR on A0) and runs AUTO itself, so they
+# keep working if this node dies. 'l <0|1|2>' sets OFF / ON / AUTO; it answers 'h <on 0|1> <ldr_raw>'
+# about twice a second. Until the firmware has that, the state reports reported=false.
+HEADLIGHT_MODES = ('off', 'on', 'auto')
+
+def explore_preexec():
+    # Own session, so killpg reaches the whole explore launch tree, and a SIGTERM
+    # from the kernel if this node dies, even by SIGKILL, so explore never outlives it.
+    # The kernel ties that signal to the thread that started explore; rclpy.spin runs
+    # callbacks on the main thread, so it lasts as long as the node.
+    os.setsid()
+    try:
+        ctypes.CDLL('libc.so.6', use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+    except OSError:
+        pass
 
 class RoverMasterNode(Node):
     def __init__(self):
@@ -34,6 +56,7 @@ class RoverMasterNode(Node):
         self.declare_parameter('modeSwitch_button', 0)  # button X
         self.declare_parameter('speed_linear', 0.8)     # m/s
         self.declare_parameter('speed_angular', 3.5)    # rad/s
+        self.declare_parameter('headlight_button', -1)  # cycles OFF -> ON -> AUTO; -1 = none (X is the mode switch)
 
         self.manual_mode = True
         self.prev_button_state = 0
@@ -71,6 +94,14 @@ class RoverMasterNode(Node):
         # LED Status Tracker (0: Manual/Red, 1: Nav2/Blue, 2: Explore/Green)
         self.current_led_mode = -1
 
+        # Headlights: the mode we want, what the Arduino last reported, and when
+        self.headlight_mode = 'auto'
+        self.headlight_sent = None
+        self.headlight_on = None
+        self.headlight_ldr = None
+        self.headlight_seen = None
+        self.prev_headlight_button = 0
+
         # Subscribers & Publishers
         self.joy_sub = self.create_subscription(Joy, '/joy', self.joy_callback, 10)
         self.nav_sub = self.create_subscription(Twist, '/cmd_vel', self.nav_callback, 10)
@@ -89,6 +120,16 @@ class RoverMasterNode(Node):
     
         self.create_timer(1.0, self.broadcast_explore_status)
 
+        # Web GUI: its stop button, and the control mode so the page shows the real one
+        self.stop_sub = self.create_subscription(Empty, '/rover/stop', self.stop_callback, 10)
+        self.mode_pub = self.create_publisher(String, '/rover/mode', 10)
+        self.create_timer(1.0, self.publish_mode)
+
+        # Headlights, from the web GUI or the PS5
+        self.create_subscription(String, '/rover/headlights/cmd', self.headlight_callback, 10)
+        self.headlight_pub = self.create_publisher(String, '/rover/headlights/state', 10)
+        self.create_timer(1.0, self.publish_headlights)
+
         # Main loop timer (20 Hz / 50 ms)
         self.create_timer(0.05, self.control_and_serial_loop)
     
@@ -98,24 +139,82 @@ class RoverMasterNode(Node):
         if should_run:
             # Check if its already running
             if self.explore_proc is None or self.explore_proc.poll() is not None:
-                self.get_logger().info("Starting Explore-Lite...")
-                # os.setsid 
+                # Our tuned params from this repo, and real time: explore_lite's own launch file
+                # loads its stock params.yaml and defaults to use_sim_time:=true
+                params = os.path.join(get_package_share_directory('rover_bringup'), 'config', 'explore_params.yaml')
+                self.get_logger().info(f"Starting Explore-Lite ({params})...")
                 self.explore_proc = subprocess.Popen(
-                    ["ros2", "launch", "explore_lite", "explore.launch.py"],
-                    preexec_fn=os.setsid
+                    ["ros2", "run", "explore_lite", "explore", "--ros-args",
+                     "-r", "__node:=explore_node", "--params-file", params, "-p", "use_sim_time:=false"],
+                    preexec_fn=explore_preexec
                 )
         else:
             # if running, terminate whole process
             if self.explore_proc and self.explore_proc.poll() is None:
                 self.get_logger().info("Terminating Explore-Lite process group...")
+            self.stop_explore()
+
+        self.broadcast_explore_status()
+
+    def stop_explore(self, wait=False, grace=5.0):
+        # SIGTERM explore's process group, then SIGKILL it if it is still there after
+        # `grace` seconds. Without `wait` the escalation runs on a thread, so the
+        # executor isn't blocked. Either way the process is reaped (no zombie).
+        proc, self.explore_proc = self.explore_proc, None
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)  # pgid == pid: explore_preexec called setsid
+        except ProcessLookupError:
+            return
+
+        def reap():
+            try:
+                proc.wait(grace)
+            except subprocess.TimeoutExpired:
                 try:
-                    os.killpg(os.getpgid(self.explore_proc.pid), signal.SIGTERM)
+                    os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                self.explore_proc = None
- 
-        self.broadcast_explore_status()
+                proc.wait()
+
+        if wait:
+            reap()
+        else:
+            threading.Thread(target=reap, daemon=True).start()
   
+    def stop_callback(self, msg: Empty):
+        # Back to manual, so Nav2 (a goal or exploring) can no longer drive, and stop now.
+        # In manual the watchdog keeps the rover still until someone drives it again.
+        self.get_logger().warn("Stop requested: exploration off, switching to MANUAL")
+        self.stop_explore()
+        self.manual_mode = True
+        self.target_vx = 0.0
+        self.target_wz = 0.0
+        self.broadcast_explore_status()
+        self.publish_mode()
+
+    def headlight_callback(self, msg: String):
+        mode = msg.data.strip().lower()
+        if mode not in HEADLIGHT_MODES:
+            self.get_logger().warn(f"Ignoring headlight mode {msg.data!r} (use off, on or auto)")
+            return
+        self.headlight_mode = mode
+        self.publish_headlights()
+
+    def publish_headlights(self):
+        now = self.get_clock().now()
+        reported = self.headlight_seen is not None and (now - self.headlight_seen).nanoseconds / 1e9 < 3.0
+        self.headlight_pub.publish(String(data=json.dumps({
+            'mode': self.headlight_mode,
+            'reported': reported,
+            'on': self.headlight_on if reported else None,
+            'ldr': self.headlight_ldr if reported else None,
+        })))
+
+    def publish_mode(self):
+        self.mode_pub.publish(String(data="manual" if self.manual_mode else "auto"))
+
     def broadcast_explore_status(self):
         is_running = self.explore_proc is not None and self.explore_proc.poll() is None
         status_msg = Bool()
@@ -205,7 +304,18 @@ class RoverMasterNode(Node):
                 self.manual_mode = not self.manual_mode
                 mode_str = "MANUAL" if self.manual_mode else "NAV2 / AUTO"
                 self.get_logger().info(f"Switched control mode to: {mode_str}")
+                self.publish_mode()
             self.prev_button_state = current_btn
+
+        light_idx = self.get_parameter('headlight_button').value
+        if 0 <= light_idx < len(msg.buttons):
+            pressed = msg.buttons[light_idx]
+            if pressed == 1 and self.prev_headlight_button == 0:
+                i = HEADLIGHT_MODES.index(self.headlight_mode)
+                self.headlight_mode = HEADLIGHT_MODES[(i + 1) % len(HEADLIGHT_MODES)]
+                self.get_logger().info(f"Headlights: {self.headlight_mode.upper()}")
+                self.publish_headlights()
+            self.prev_headlight_button = pressed
 
         # 2. In Manual Mode, map analog stick to velocity
         if self.manual_mode:
@@ -257,6 +367,12 @@ class RoverMasterNode(Node):
             if self.ser.is_open:
                 self.ser.write(f"c {self.current_led_mode}\n".encode('utf-8'))
 
+        # Headlight mode: on a change, and once at start in case the Arduino kept an older one
+        if self.headlight_mode != self.headlight_sent:
+            self.headlight_sent = self.headlight_mode
+            if self.ser.is_open:
+                self.ser.write(f"l {HEADLIGHT_MODES.index(self.headlight_mode)}\n".encode('utf-8'))
+
         # 1. Watchdog- nav2
         if not self.manual_mode:
             if (now - self.last_nav_time).nanoseconds / 1e9 < 0.5:
@@ -282,7 +398,7 @@ class RoverMasterNode(Node):
             cmd = f"v {self.target_vx:.3f} {self.target_wz:.3f}\n"
             self.ser.write(cmd.encode('utf-8'))
 
-        # 2. Read Telemetry from Arduino Due ('e <left> <right>\n')
+        # 2. Read Telemetry from Arduino Due ('e <left> <right>\n', 'h <on> <ldr>\n')
         while self.ser.is_open and self.ser.in_waiting > 0:
             try:
                 line = self.ser.readline().decode('utf-8').strip()
@@ -293,6 +409,10 @@ class RoverMasterNode(Node):
                     left_ticks = int(parts[1])
                     right_ticks = int(parts[2])
                     self.update_odometry(left_ticks, right_ticks)
+                elif len(parts) == 3 and parts[0] == 'h':
+                    self.headlight_on = parts[1] == '1'
+                    self.headlight_ldr = int(parts[2])
+                    self.headlight_seen = now
             except (ValueError, UnicodeDecodeError):
                 continue
 
@@ -360,17 +480,17 @@ def main(args=None):
     node = RoverMasterNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
+        # Ctrl-C, or ros2 launch / systemd stopping us (rclpy turns SIGINT/SIGTERM into a shutdown)
         pass
     finally:
-        if node.explore_proc and node.explore_proc.poll() is None:
-            try:
-                os.killpg(os.getpgid(node.explore_proc.pid), signal.SIGTERM)
-            except Exception:
-                pass
+        # short enough to finish before ros2 launch escalates to SIGKILL; past that,
+        # explore_preexec's death signal still takes explore down
+        node.stop_explore(wait=True, grace=3.0)
         node.ser.close()
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == '__main__':
     main()

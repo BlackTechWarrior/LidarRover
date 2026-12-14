@@ -1,3 +1,4 @@
+import os
 import cv2
 import numpy as np
 import pyrealsense2 as rs
@@ -7,7 +8,8 @@ from ultralytics import YOLO
 # -----------------------------
 # Configuration
 # -----------------------------
-MODEL_PATH = "/home/teamrover/yolo26n.pt"
+# the copy next to this script, so it runs from any clone of the repo
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "yolo26n.pt")
 
 # Distance zones
 CLOSE_DISTANCE = 1.0
