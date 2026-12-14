@@ -1,0 +1,31 @@
+# Picks which drive command goes on to collision_monitor (then the motors).
+# Highest priority among the inputs that sent something in the last `timeout` seconds wins.
+# rover_master_node only forwards a stick while it is being moved, so an idle PS5 never
+# blocks the web GUI or Nav2.
+twist_mux:
+  ros__parameters:
+    use_stamped: false
+    topics:
+      joystick:                 # PS5 paired to the Pi (rover_master_node, from /joy)
+        topic: /cmd_vel_joy
+        timeout: 0.5
+        priority: 100
+      web_gui:                  # web GUI stick, keys or a pad on the laptop (from /rover/joy_gui)
+        topic: /cmd_vel_gui
+        timeout: 0.5
+        priority: 90
+      navigation:               # Nav2 controller and recoveries, after velocity_smoother
+        topic: /cmd_vel_smoothed
+        timeout: 0.5
+        priority: 10
+    locks:
+      # Locks block every input with a lower priority while true. rover_master_node publishes
+      # both at 5 Hz; if it stops (crash), the timeout engages them, so nothing moves.
+      estop:                    # stop button (GUI or PS5): blocks everything until resume
+        topic: /rover/lock/estop
+        timeout: 1.0
+        priority: 255
+      manual:                   # manual mode: Nav2 can't drive, sticks can
+        topic: /rover/lock/manual
+        timeout: 1.0
+        priority: 50

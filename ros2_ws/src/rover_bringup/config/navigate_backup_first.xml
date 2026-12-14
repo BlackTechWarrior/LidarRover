@@ -1,0 +1,82 @@
+<!--
+  Based on Nav2's navigate_w_recovery_and_replanning_only_if_path_becomes_invalid.xml (Jazzy),
+  with the recoveries changed for this rover.
+
+  ROUTE: plan once and KEEP that route. It is planned again only when the goal changes or the route
+  becomes blocked (IsPathValid: an obstacle now sits on it). Before 11/11 it re-planned every second
+  and always took the newest plan, so LiDAR noise made it flip between two routes and waver.
+
+  RECOVERY, when it can't plan or can't follow (stopped at an obstacle, wedged on a chair leg):
+    1. back up 25 cm and re-read the surroundings
+    2. TURN AWAY: rover_master_node's "turn_away" looks at the LiDAR and turns ~35 deg towards the
+       side with more room (obstacle on the left -> turn right). Nothing close -> it doesn't turn.
+       Then it rolls 30 cm forward in that direction, to get clear of what it was next to.
+    3. wait 1 s (a person may walk away), then the same again.
+  The route is checked twice a second, so a blocked route is re-planned within half a second.
+  There are no blind spins: the LiDAR sees all round, so spinning shows it nothing new, and a fixed
+  "left first" turn drove the nose INTO obstacles on the left (11/11).
+  After each step it tries to drive on; it gives up after 6 failed attempts (was 12: a goal that
+  can't be reached at all made it shuffle about for a minute).
+  backup_speed 0.25: slower than that the skid-steer doesn't overcome tyre scrub and doesn't move.
+  Every recovery move goes through collision_monitor like all driving, so it won't back into things.
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateKeepingTheRoute">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="2.0" name="CheckTheRouteTwiceASecond">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <Fallback name="KeepTheRouteWhileItWorks">
+              <ReactiveSequence name="RouteStillGood">
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            </Fallback>
+            <Sequence>
+              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+          </Sequence>
+        </RecoveryNode>
+      </PipelineSequence>
+      <Sequence>
+        <Fallback>
+          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+        </Fallback>
+        <ReactiveFallback name="RecoveryFallback">
+          <GoalUpdated/>
+          <RoundRobin name="RecoveryActions">
+            <Sequence name="StepBackAndClear">
+              <BackUp backup_dist="0.25" backup_speed="0.25" error_code_id="{backup_code_id}"/>
+              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <!-- the Spin node, pointed at rover_master_node's LiDAR-aware turn instead of Nav2's blind
+                 spin. spin_dist = the most it turns; the node picks left or right itself. -->
+            <Sequence name="TurnAwayAndStepClear">
+              <Spin name="TurnAway" spin_dist="0.6" server_name="turn_away" error_code_id="{spin_error_code}"/>
+              <!-- then roll 30 cm that way. Without this the rover stayed 11 cm from the wall, the
+                   route follower turned it straight back towards the wall, and the turn zones (rightly)
+                   refused: stuck (11/11 22:19). collision_monitor still guards this move. -->
+              <DriveOnHeading dist_to_travel="0.30" speed="0.25" time_allowance="5" error_code_id="{drive_error_code}"/>
+            </Sequence>
+            <Wait wait_duration="1.0"/>
+          </RoundRobin>
+        </ReactiveFallback>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

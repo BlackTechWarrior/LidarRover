@@ -1,0 +1,332 @@
+<title>Rover Software Primer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: one reading column of numbered lessons, a sticky lesson index on wide screens, signal-colored callouts */
+  :root {
+    --bg: #f5f7fa;
+    --panel: #ffffff;
+    --ink: #14202e;
+    --muted: #536274;
+    --line: #d9e0e8;
+    --accent: #2457d6;      /* the rover's LED blue */
+    --accent-soft: #e6edfd;
+    --amber: #b86b00;       /* safety / caution */
+    --amber-soft: #fff3df;
+    --code-bg: #eef2f7;
+    --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --body: "Inter", "Segoe UI", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e141c; --panel: #151d28; --ink: #e6ecf3; --muted: #9aa9ba; --line: #263243;
+      --accent: #7ea6ff; --accent-soft: #1b2a4a; --amber: #f2b35b; --amber-soft: #2e2416; --code-bg: #1a2431;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e141c; --panel: #151d28; --ink: #e6ecf3; --muted: #9aa9ba; --line: #263243;
+    --accent: #7ea6ff; --accent-soft: #1b2a4a; --amber: #f2b35b; --amber-soft: #2e2416; --code-bg: #1a2431;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg); color: var(--ink); font: 16px/1.65 var(--body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding-block: 40px 80px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; } nav.toc { position: static !important; } }
+  header.intro { grid-column: 1 / -1; }
+  .eyebrow { font: 600 12px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+  h1 { font: 700 clamp(30px, 5vw, 46px)/1.1 var(--display); margin: 12px 0 14px; text-wrap: balance; }
+  .lede { color: var(--muted); max-width: 66ch; font-size: 17px; margin: 0; }
+  nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; font-size: 14px; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: l; }
+  nav.toc li { counter-increment: l; }
+  nav.toc a { display: flex; gap: 10px; padding: 6px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; }
+  nav.toc a::before { content: counter(l, decimal-leading-zero); font: 600 12px/1.9 var(--mono); color: var(--accent); }
+  nav.toc a:hover, nav.toc a:focus-visible { background: var(--accent-soft); color: var(--ink); outline: none; }
+  main { min-width: 0; display: grid; gap: 56px; }
+  section { min-width: 0; }
+  section > h2 { font: 600 26px/1.2 var(--display); margin: 0 0 6px; text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+  section > h2 .n { font: 600 14px var(--mono); color: var(--accent); }
+  .why { color: var(--muted); margin: 0 0 18px; max-width: 68ch; }
+  h3 { font: 600 18px/1.3 var(--display); margin: 26px 0 8px; }
+  p, li { max-width: 68ch; }
+  ul, ol { padding-left: 22px; }
+  li + li { margin-top: 4px; }
+  code { font: 0.88em var(--mono); background: var(--code-bg); padding: 1px 6px; border-radius: 5px; }
+  pre.code { font: 13.5px/1.6 var(--mono); background: var(--code-bg); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 14px 0; }
+  pre.code code { background: none; padding: 0; font-size: inherit; }
+  .c { color: var(--muted); }
+  .diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; margin: 16px 0; }
+  .diagram pre.mermaid { margin: 0; background: none; }
+  .callout { border-left: 3px solid var(--amber); background: var(--amber-soft); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 16px 0; max-width: 68ch; }
+  .callout strong { color: var(--amber); }
+  .tip { border-left-color: var(--accent); background: var(--accent-soft); }
+  .tip strong { color: var(--accent); }
+  .tablewrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font: 600 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  td code { white-space: nowrap; }
+  .num { font-variant-numeric: tabular-nums; }
+  .formula { font: 600 17px var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; display: inline-block; margin: 8px 0; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 10px 0; max-width: 72ch; }
+  summary { cursor: pointer; font-weight: 600; }
+  details[open] summary { margin-bottom: 8px; }
+  summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .say { font-style: italic; color: var(--ink); border-left: 3px solid var(--accent); padding-left: 14px; margin: 12px 0; max-width: 68ch; }
+  a { color: var(--accent); }
+</style>
+
+<div class="wrap">
+  <header class="intro">
+    <div class="eyebrow">MavSentry rover · Pi 5 · ROS 2 Jazzy</div>
+    <h1>How the rover's software works</h1>
+    <p class="lede">A short course on the trial build: what runs where, how a stick push becomes wheel motion, how the rover maps, plans and stays out of trouble, and how to look inside it yourself. Each lesson ends with the sentence to say in a demo.</p>
+  </header>
+
+  <nav class="toc" aria-label="Lessons">
+    <ol>
+      <li><a href="#map">The parts and how they talk</a></li>
+      <li><a href="#ros">ROS 2 in five ideas</a></li>
+      <li><a href="#workspaces">Workspaces: which code runs</a></li>
+      <li><a href="#drive">From stick to wheels</a></li>
+      <li><a href="#where">Knowing where it is</a></li>
+      <li><a href="#nav">Auto mode: plan, follow, recover</a></li>
+      <li><a href="#safety">The safety check</a></li>
+      <li><a href="#camera">Camera and YOLO</a></li>
+      <li><a href="#gui">The web GUI</a></li>
+      <li><a href="#maps">Saving and loading maps</a></li>
+      <li><a href="#tools">Look inside yourself</a></li>
+      <li><a href="#quiz">Check yourself</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <section id="map">
+      <h2><span class="n">01</span>The parts and how they talk</h2>
+      <p class="why">Two computers share the work. The Raspberry Pi 5 does the thinking; the Arduino Due does the real-time electrical work.</p>
+      <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph Pi["Raspberry Pi 5 (Ubuntu 24.04, ROS 2 Jazzy)"]
+    N["ROS 2 nodes: SLAM, Nav2, safety check, master node, camera, GUI server"]
+  end
+  L["RPLidar (USB serial)"] --> N
+  C["Logitech C922 (USB video)"] --> N
+  P["PS5 controller (Bluetooth)"] --> N
+  N -- "USB serial: v / c / l lines" --> D["Arduino Due"]
+  D -- "e / h / b / u lines" --> N
+  D --> M["Motor drivers + encoders, LEDs, headlights"]
+  B["Browser on laptop or phone"] -- "Wi-Fi :8080 page, :9090 data, :5000 video" --> N
+</pre></div>
+      <p>The Pi and the Due talk in short text lines over USB at 115200 baud. Every 50 ms the Pi sends <code>v 0.400 0.000</code> (drive at 0.4 m/s, no turning). The Due answers with <code>e 1834 1829</code> (left and right encoder counts). That's the whole contract between them; the other lines add LED colour (<code>c</code>), headlights (<code>l</code>/<code>h</code>), battery (<code>b</code>) and ultrasonics (<code>u</code>).</p>
+      <p class="say">"The Pi decides how the rover should move; the Arduino makes the wheels do it and reports back how far they turned."</p>
+    </section>
+
+    <section id="ros">
+      <h2><span class="n">02</span>ROS 2 in five ideas</h2>
+      <p class="why">ROS 2 is not an operating system. It's a framework for splitting a robot into small programs that pass messages.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Idea</th><th>What it is</th><th>On our rover</th></tr></thead>
+        <tbody>
+          <tr><td><b>Node</b></td><td>One running program with one job.</td><td><code>rover_master_node</code>, <code>slam_toolbox</code>, <code>collision_monitor</code></td></tr>
+          <tr><td><b>Topic</b></td><td>A named channel. Publishers send to it, subscribers receive. Nobody needs to know who's on the other end.</td><td><code>/scan</code> (LiDAR), <code>/odom</code>, <code>/cmd_vel_safe</code></td></tr>
+          <tr><td><b>Message type</b></td><td>The fixed shape of what flows on a topic.</td><td><code>/scan</code> carries <code>sensor_msgs/LaserScan</code>: a list of distances, one per angle</td></tr>
+          <tr><td><b>Package</b></td><td>A folder of nodes, configs and launch files that's built and installed as a unit.</td><td><code>rover_bringup</code> (ours), <code>nav2_*</code>, <code>slam_toolbox</code></td></tr>
+          <tr><td><b>Launch file</b></td><td>A Python script that starts many nodes with their settings.</td><td><code>full_rover.launch.py</code> starts ~20 nodes</td></tr>
+        </tbody>
+      </table></div>
+      <p>Because nodes only agree on topic names and message types, you can swap one out (a different camera node, a new safety layer) without touching the others. That's what lets the radar and ultrasonics be optional: if their nodes don't run, nobody else breaks.</p>
+      <p class="say">"Each job is a separate program; they talk over named channels, so we can add a sensor without rewriting the rest."</p>
+    </section>
+
+    <section id="workspaces">
+      <h2><span class="n">03</span>Workspaces: which code runs</h2>
+      <p class="why">The Pi has three copies of the package <code>rover_bringup</code>. This lesson explains why that's fine, and how ROS picks one.</p>
+      <h3>Building puts a package in an <code>install/</code> folder</h3>
+      <p>A <em>workspace</em> is a folder with source code in <code>src/</code>. Running <code>colcon build</code> compiles and copies each package into <code>install/</code>. Nothing is installed system-wide; each workspace keeps its own copy.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Workspace</th><th>Whose</th></tr></thead>
+        <tbody>
+          <tr><td><code>/opt/ros/jazzy</code></td><td>ROS itself (installed by apt): Nav2, SLAM, twist_mux…</td></tr>
+          <tr><td><code>~/ros2_ws/install</code></td><td>an older <code>rover_bringup</code> + explore_lite</td></tr>
+          <tr><td><code>~/lidar_rover/ros2_ws/install</code></td><td>the team's current version</td></tr>
+          <tr><td><code>~/rover_trial/LidarRover/ros2_ws/install</code></td><td>the trial</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Sourcing builds a search list; the front wins</h3>
+      <p><code>source …/install/setup.bash</code> puts that workspace at the <b>front</b> of an environment variable called <code>AMENT_PREFIX_PATH</code>. When you ask for a package, ROS walks that list from the front and takes the <b>first</b> match. It's the same idea as your shell's <code>PATH</code>.</p>
+      <pre class="code"><code><span class="c"># what run.sh does, in order</span>
+source /opt/ros/jazzy/setup.bash                            <span class="c"># list: jazzy</span>
+source ~/ros2_ws/install/setup.bash                         <span class="c"># list: ros2_ws, jazzy</span>
+source ~/rover_trial/LidarRover/ros2_ws/install/setup.bash  <span class="c"># list: trial, ros2_ws, jazzy</span>
+ros2 launch rover_bringup full_rover.launch.py              <span class="c"># finds trial first</span></code></pre>
+      <div class="callout"><strong>The trap.</strong> If a terminal already sourced the team's workspace, the order gets mixed and the wrong copy can win. That actually happened in testing. So <code>run.sh</code> first restarts itself with an empty environment (<code>env -i</code>), then sources in a known order. Same command, same result, whatever was loaded before.</div>
+      <p>Check it yourself: <code>ros2 pkg prefix rover_bringup</code> prints the folder that would be used.</p>
+      <p class="say">"Each version lives in its own workspace; whichever we load last is the one that runs, so the team's code and the trial sit side by side."</p>
+    </section>
+
+    <section id="drive">
+      <h2><span class="n">04</span>From stick to wheels</h2>
+      <p class="why">Three things can ask the rover to move. Exactly one command reaches the motors, and it always passes the safety check first.</p>
+      <div class="diagram"><pre class="mermaid">
+flowchart LR
+  PS5["PS5 stick"] --> J["/cmd_vel_joy · priority 100"]
+  GUI["GUI stick / keys"] --> G["/cmd_vel_gui · priority 90"]
+  NAV["Nav2 (auto mode)"] --> S["/cmd_vel_smoothed · priority 10"]
+  J --> MUX{"twist_mux"}
+  G --> MUX
+  S --> MUX
+  LOCK["locks: E-stop blocks all · manual mode blocks Nav2"] -.-> MUX
+  MUX --> CM["collision_monitor (safety check)"]
+  CM --> MASTER["rover_master_node"]
+  MASTER -- "v speed turn" --> DUE["Arduino Due → motors"]
+</pre></div>
+      <ul>
+        <li><b>twist_mux</b> picks the highest-priority source that sent something in the last 0.5 s. A person on the PS5 beats the GUI; both beat Nav2.</li>
+        <li>Only a stick that's <em>moving</em> is forwarded. An idle PS5 sends zeros 20 times a second; forwarding those would block the GUI forever. That was the original "controller and GUI fight" bug.</li>
+        <li><b>Locks</b> are on/off topics. The E-stop lock (priority 255) blocks everything until resume. In manual mode a lock at 50 blocks Nav2 (priority 10) but not the sticks.</li>
+        <li><b>Watchdog:</b> if nothing comes out of the safety check for 0.5 s, the master node sends zero. A crashed node means a stopped rover, never a runaway one.</li>
+      </ul>
+      <div class="callout tip"><strong>Why this design.</strong> In the original code only Nav2's commands were checked; manual driving went straight to the motors, and the GUI's E-stop published to a topic nothing listened to. Now every source goes through one checkpoint.</div>
+      <p class="say">"Every way of driving, stick, browser or autopilot, funnels through one priority switch and one safety check before the wheels see it."</p>
+    </section>
+
+    <section id="where">
+      <h2><span class="n">05</span>Knowing where it is</h2>
+      <p class="why">Two estimates of position, combined: wheel counting (fast, drifts) and LiDAR map matching (slower, corrects the drift).</p>
+      <h3>Odometry: counting wheel turns</h3>
+      <p>The encoders give 90 ticks per wheel turn; the wheels are 10 in (0.254 m) across. From left and right counts the master node computes how far the rover moved and turned:</p>
+      <div class="formula">distance = (dL + dR) / 2 &nbsp;&nbsp; turn = (dR − dL) / wheel_base</div>
+      <p>That's fast and smooth but drifts: tyres slip, especially on a skid-steer turning on the spot.</p>
+      <h3>SLAM: matching the LiDAR to a map</h3>
+      <p><b>slam_toolbox</b> takes each LiDAR scan, finds where it fits best against the map built so far, and adds it. When the rover returns somewhere it's been ("loop closure"), it corrects the whole path. The result is the grey/white map you see in the GUI.</p>
+      <h3>Frames: the chain that ties it together</h3>
+      <div class="diagram"><pre class="mermaid">
+flowchart LR
+  MAP["map"] -- "slam_toolbox: corrects drift" --> ODOM["odom"]
+  ODOM -- "master node: wheel counting" --> BASE["base_link (rover centre)"]
+  BASE -- "fixed: where it's mounted" --> LASER["laser"]
+  BASE -- "fixed" --> RADAR["radar / ultrasonic_*"]
+</pre></div>
+      <p>Each arrow is a transform (a shift and a rotation) published on <code>/tf</code>. Ask "where is the rover on the map?" and ROS chains them: <code>map → odom → base_link</code>. The trial GUI uses exactly that (<code>/rover/pose</code>); the old GUI drew the rover from <code>/odom</code> alone, so it slowly slid away from where it really was on the map.</p>
+      <p class="say">"Wheel counting says how it moved; the LiDAR keeps checking that against the map and corrects the drift."</p>
+    </section>
+
+    <section id="nav">
+      <h2><span class="n">06</span>Auto mode: plan, follow, recover</h2>
+      <p class="why">Nav2 is the navigation stack. Four pieces: a cost map, a planner, a follower, and a behaviour tree that decides what to do when things go wrong.</p>
+      <h3>Costmap: how bad is each spot?</h3>
+      <p>The map is a grid of 5 cm cells. Obstacles are lethal; cells near them get a cost that fades with distance ("inflation", here out to 0.55 m). The rover's 26 × 23 in outline plus 5 cm padding decides what counts as "touching".</p>
+      <h3>Planner: Dijkstra on that grid</h3>
+      <p>The planner (NavFn) runs Dijkstra's algorithm: it spreads outward from the rover, always expanding the cheapest cell, until it reaches the goal. Cheapest means <b>distance + the costmap penalty</b>, so it prefers short routes that don't hug obstacles. Make the penalty too wide and it takes long detours, or decides no route exists. Both happened in testing, and the penalty was narrowed.</p>
+      <h3>Follower: Regulated Pure Pursuit</h3>
+      <p>It picks a point about 0.6–1.4 m ahead on the path and steers toward it, slowing near obstacles and in tight turns. On a new path it first turns on the spot to face it.</p>
+      <h3>Behaviour tree: what to do when stuck</h3>
+      <div class="diagram"><pre class="mermaid">
+flowchart TD
+  A["Plan path (1x per second)"] --> B["Follow path"]
+  B -->|"no 10 cm / 20° progress in 8 s, or no path"| R["Recovery, one step per failure"]
+  R --> R1["back up 20 cm"] --> A
+  R --> R2["turn ~30° left"] --> A
+  R --> R3["turn ~30° right"] --> A
+  R --> R4["back up · wait · back up · spin 90°"] --> A
+  R -->|"12 failures"| X["give up → GUI: goal can't be reached"]
+</pre></div>
+      <p>After every recovery step it re-plans. The moment a route works, it carries on. So it backs up "just enough" instead of a fixed distance. A turn that would hit something fails immediately and the next step runs.</p>
+      <p class="say">"It plans the cheapest route on a cost map, follows it, and if it gets boxed in it backs up in small steps and tries turning either way until a route opens."</p>
+    </section>
+
+    <section id="safety">
+      <h2><span class="n">07</span>The safety check</h2>
+      <p class="why">collision_monitor sits between every command and the motors. It uses two shapes and the LiDAR points.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Shape</th><th>Rule</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td><b>Stop strip</b></td><td>A band 0.34–0.55 m ahead (or behind, when reversing), ±0.38 m wide. Any 3 points in it: stop.</td><td>Hard stop ~20 cm short. Only on the side it's moving toward, so it can always back away.</td></tr>
+          <tr><td><b>Approach outline</b></td><td>Simulate the commanded motion for 1.2 s with the chassis outline; slow down so it never reaches a point.</td><td>Covers turns: a corner swinging into a chair leg.</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout"><strong>Why the outline is 3 cm smaller than the chassis.</strong> If any point is ever <em>inside</em> the outline, the check treats it as "colliding now" and blocks every direction, reversing included. A padded outline let the rover creep in and trap itself; even an exact one trapped it once it touched something, because LiDAR noise puts points on the edge. Margin lives in the stop strip instead.</div>
+      <h3>What it can't see</h3>
+      <ul>
+        <li><b>Below the LiDAR's slice.</b> The LiDAR scans one flat plane. Anything lower (an office chair's star base, a box, a shoe) is invisible to it. That plane looks higher than first assumed (to be measured). The fix is the low-mounted ultrasonics.</li>
+        <li><b>Thin things between beams.</b> A 3 cm leg at half a metre returns only 3–5 points; the threshold is 3.</li>
+      </ul>
+      <p class="say">"Before any command reaches the wheels, the rover simulates the next second of motion and refuses anything that would hit what the LiDAR sees."</p>
+    </section>
+
+    <section id="camera">
+      <h2><span class="n">08</span>Camera and YOLO</h2>
+      <p class="why">YOLO finds and names objects in each frame. It runs on the Pi's CPU, so speed is a trade.</p>
+      <ul>
+        <li><b>NCNN</b> is a library built for running neural networks on ARM chips. The same model ran 2.6× faster than with PyTorch (16.7 vs 6.4 fps at 416 px, measured on our Pi).</li>
+        <li><b>Input size</b> trades range for speed: 416 px sees about 1.6× farther than 256 px but costs about 1.7× the work. It's capped at 8 fps so SLAM and Nav2 keep their CPU.</li>
+        <li>The GUI line shows <code>camera N fps, yolo M ms</code>: a low camera number means too dark; a high YOLO number means the CPU is busy.</li>
+      </ul>
+      <h3>Turning a box into a distance (optional, <code>camera_obstacles:=true</code>)</h3>
+      <p>One camera can't measure depth. But on a flat floor, the bottom edge of an object's box is where it touches the floor. The camera's height is known (9 in), so the lower that edge is in the picture, the closer the object:</p>
+      <div class="formula">distance = camera_height ÷ tan(angle below the horizon)</div>
+      <p>Those floor points go into the safety check, and are remembered for 4 s, because at 9 in high the camera can't see the floor closer than about 50 cm ahead. Limits: only objects YOLO recognises (it missed the office stool), and only on flat floors.</p>
+      <p class="say">"The camera can't measure depth, but on a flat floor where an object's box meets the ground tells us how far away it is."</p>
+    </section>
+
+    <section id="gui">
+      <h2><span class="n">09</span>The web GUI</h2>
+      <p class="why">A browser can't speak ROS directly. A bridge translates.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Port</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td class="num"><code>8080</code></td><td><b>rover_web_node</b> serves the page itself (and map files).</td></tr>
+          <tr><td class="num"><code>9090</code></td><td><b>rosbridge</b>: a WebSocket that turns ROS messages into JSON both ways. The page subscribes to <code>/map</code>, <code>/rover/pose</code>, <code>/rover/safety</code>… and publishes to <code>/rover/joy_gui</code>, <code>/goal_pose</code>, <code>/rover/stop</code>.</td></tr>
+          <tr><td class="num"><code>5000</code></td><td>The camera node's video (MJPEG) and detection list.</td></tr>
+          <tr><td class="num"><code>8765</code></td><td>Foxglove bridge, for the desktop Foxglove app.</td></tr>
+        </tbody>
+      </table></div>
+      <p><b>Modes:</b> in <em>manual</em>, sticks drive and Nav2 is locked out. In <em>auto</em>, Nav2 drives; grabbing a stick takes over, switches to manual and cancels the goal. Code changes need a rover restart; GUI changes need only a page reload.</p>
+      <p class="say">"The page is just a website; a bridge on the rover turns its clicks into ROS messages and streams the map back."</p>
+    </section>
+
+    <section id="maps">
+      <h2><span class="n">10</span>Saving and loading maps</h2>
+      <p class="why">Without saving, every power-up starts with a blank map.</p>
+      <ul>
+        <li><b>Save</b> stores slam_toolbox's whole <em>pose graph</em> (every scan and where it was taken) plus an image, and where the rover is parked.</li>
+        <li><b>Load</b> brings it back. SLAM can't find itself from nothing (it isn't GPS), so it starts from a guess: where the rover was parked when saved, or a spot you press on the map with <em>set rover position</em>. Scan matching then snaps to the exact pose.</li>
+      </ul>
+      <p class="say">"We mapped this room earlier. After a restart it loads the map, finds itself, and drives straight to a goal without exploring again."</p>
+    </section>
+
+    <section id="tools">
+      <h2><span class="n">11</span>Look inside yourself</h2>
+      <p class="why">Run these in an SSH window on the Pi while the rover runs. Load ROS first: <code>source /opt/ros/jazzy/setup.bash</code>.</p>
+      <pre class="code"><code>ros2 node list                         <span class="c"># every running program</span>
+ros2 topic list                        <span class="c"># every channel</span>
+ros2 topic echo /rover/safety          <span class="c"># watch messages live (Ctrl-C to stop)</span>
+ros2 topic hz /scan                    <span class="c"># how often: LiDAR should be ~7-10 Hz</span>
+ros2 topic info /cmd_vel_safe -v       <span class="c"># who publishes, who listens</span>
+ros2 pkg prefix rover_bringup          <span class="c"># which workspace copy is in use</span>
+ros2 lifecycle get /collision_monitor  <span class="c"># Nav2 nodes: should say active</span>
+tmux attach -t rover                   <span class="c"># the rover's own logs (Ctrl-b d to leave)</span></code></pre>
+      <div class="callout tip"><strong>Habit worth building.</strong> When something behaves oddly, find the topic in the middle of the chain and echo it. For a rover that won't move: is <code>/cmd_vel_mux</code> getting your command? Is <code>/cmd_vel_safe</code> zero? Then the safety check stopped it, and <code>/collision_monitor_state</code> says which shape.</div>
+    </section>
+
+    <section id="quiz">
+      <h2><span class="n">12</span>Check yourself</h2>
+      <p class="why">Try to answer before opening each one.</p>
+      <details><summary>Both <code>~/lidar_rover</code> and <code>~/rover_trial</code> contain <code>rover_bringup</code>. Which one runs?</summary><p>Whichever workspace was sourced last, because it's first in <code>AMENT_PREFIX_PATH</code>. <code>run.sh</code> clears the environment and sources the trial last, so the trial runs.</p></details>
+      <details><summary>The PS5 is connected but idle. Why can the GUI stick still drive?</summary><p>The master node only forwards a stick that's moving (plus one zero on release), so the PS5's high-priority input to twist_mux times out after 0.5 s.</p></details>
+      <details><summary>The rover is in auto mode and Nav2 crashes. What happens?</summary><p>Nothing reaches the safety check, so <code>/cmd_vel_safe</code> goes quiet, and after 0.5 s the master node's watchdog sends zero. The rover stops.</p></details>
+      <details><summary>Why can't the approach outline just be bigger for extra margin?</summary><p>A point inside the outline counts as "colliding now" and blocks every direction, including reversing away, so the rover can trap itself. Extra margin goes in the stop strip and costmap padding instead.</p></details>
+      <details><summary>The rover hit an office chair's base. Which sensor should have caught it?</summary><p>Not the LiDAR (the base is below its scan plane) and probably not YOLO (it didn't recognise the stool). The low front ultrasonics are the sensor for that.</p></details>
+      <details><summary>Where does the rover's position on the GUI map come from?</summary><p>The transform chain map → odom → base_link: slam_toolbox's correction on top of wheel odometry, published as <code>/rover/pose</code>.</p></details>
+      <details><summary>Why did the camera run at 2-3 fps even though the camera delivered 30?</summary><p>YOLO itself was slow (~240 ms per frame) because it was given low CPU priority while SLAM and Nav2 ran. It now runs at normal priority, capped at 8 fps.</p></details>
+    </section>
+  </main>
+</div>

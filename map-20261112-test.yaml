@@ -1,0 +1,7 @@
+image: map-20261112-test.png
+mode: trinary
+resolution: 0.05000000074505806
+origin: [-37.67329960853642, -24.316273141740833, 0.0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196
